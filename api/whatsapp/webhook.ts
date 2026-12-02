@@ -1,0 +1,242 @@
+/// <reference types="node" />
+
+/**
+ * WhatsApp Business Cloud API webhook — FamFinance Bet 1 (WhatsApp-native
+ * household assistant, strategic priority: build first because it fixes retention
+ * and costs least).
+ *
+ * Inbound WhatsApp messages (text / image captions / voice) are converted into
+ * expense captures in the household inbox (review-first). Nothing is committed
+ * to the ledger here; the user confirms via the normal inbox flow.
+ *
+ * Env:
+ * - SUPABASE_URL / SUPABASE_ANON_KEY / GROQ_API_KEY / GROQ_MODEL  (as in parse-expenses)
+ * - WHATSAPP_HOUSEHOLD_ID  (household the bot serves; configured per deployment)
+ * - WHATSAPP_VERIFY_TOKEN  (for webhook verification)
+ */
+
+export interface WhatsappEnv {
+  SUPABASE_URL?: string
+  SUPABASE_ANON_KEY?: string
+  GROQ_API_KEY?: string
+  GROQ_MODEL?: string
+  WHATSAPP_HOUSEHOLD_ID?: string
+  WHATSAPP_VERIFY_TOKEN?: string
+}
+
+export interface WhatsappRequest {
+  method: string
+  authorization?: string
+  body: unknown
+  env: WhatsappEnv
+}
+
+export interface WhatsappResponse {
+  status: number
+  body: Record<string, unknown>
+}
+
+interface DbContext { url: string; anonKey: string; token: string }
+
+function dbHeaders(ctx: DbContext): Record<string, string> {
+  return { apikey: ctx.anonKey, Authorization: `Bearer ${ctx.token}`, Accept: 'application/json' }
+}
+
+async function authUserId(ctx: DbContext): Promise<string | null> {
+  const response = await fetch(`${ctx.url}/auth/v1/user`, { headers: dbHeaders(ctx) })
+  if (!response.ok) return null
+  const user = (await response.json()) as { id?: string }
+  return user.id ?? null
+}
+
+async function select<T = Record<string, unknown>>(ctx: DbContext, table: string, params: Record<string, string>): Promise<T[]> {
+  const query = new URLSearchParams(params).toString()
+  const response = await fetch(`${ctx.url}/rest/v1/${table}?${query}`, { headers: dbHeaders(ctx) })
+  if (!response.ok) throw new Error(`Query on ${table} failed with status ${response.status}`)
+  return (await response.json()) as T[]
+}
+
+const DEFAULT_MODEL = 'openai/gpt-oss-120b'
+
+async function callGroq(apiKey: string, messages: { role: 'system' | 'user'; content: string }[], model?: string): Promise<string> {
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: model || DEFAULT_MODEL,
+      messages,
+      temperature: 0.1,
+      max_completion_tokens: 2000,
+      response_format: { type: 'json_object' },
+    }),
+  })
+  if (!response.ok) throw new Error(`Groq request failed with status ${response.status}`)
+  const json = (await response.json()) as { choices?: { message?: { content?: string } }[] }
+  const content = json.choices?.[0]?.message?.content
+  if (!content) throw new Error('Groq returned an empty response')
+  return content
+}
+
+const SYSTEM_PROMPT = `You extract expense entries from a user's spoken or typed note.
+
+Rules:
+- Use ONLY what the user said. Never invent amounts, dates, merchants, or categories.
+- Return each distinct expense as a separate candidate.
+- Amounts must be numbers (no currency symbols). If currency is stated (naira/NGN, dollars/USD, pounds/GBP, euros/EUR, CAD, AUD, GHS/KES/ZAR), include it; otherwise use the provided default currency.
+- If amount, description, or currency is unclear, include the candidate but add a clear note in "issues".
+- categorySuggestion should be a short plain category name (e.g. Groceries, Transport, Food, Utilities) or null if unclear.
+- Do not classify transfers as expenses unless the user clearly describes spending.
+- Do not create income entries.
+
+Respond with JSON exactly:
+{
+  "candidates": [
+    {
+      "description": "string",
+      "amount": number|null,
+      "currency": "NGN|USD|GBP|EUR|CAD|AUD|GHS|KES|ZAR"|null,
+      "categorySuggestion": "string"|null,
+      "date": "YYYY-MM-DD"|null,
+      "issues": ["string"]
+    }
+  ],
+  "unparsedText": "string"|null
+}`
+
+async function insertCapture(
+  ctx: DbContext,
+  capture: { household_id: string; description: string; amount: number; currency?: string; date?: string; notes?: string; source?: string; status?: string },
+): Promise<void> {
+  const response = await fetch(`${ctx.url}/rest/v1/expense_captures`, {
+    method: 'POST',
+    headers: { ...dbHeaders(ctx), Prefer: 'return=minimal' },
+    body: JSON.stringify({
+      household_id: capture.household_id,
+      amount: capture.amount,
+      currency: capture.currency ?? 'NGN',
+      description: capture.description,
+      date: capture.date ?? new Date().toISOString().slice(0, 10),
+      notes: capture.notes ?? null,
+      source: capture.source ?? 'voice',
+      status: capture.status ?? 'needs_review',
+      raw_input: capture.notes ?? null,
+    }),
+  })
+  if (!response.ok) throw new Error(`Insert into expense_captures failed with status ${response.status}`)
+}
+
+export async function handleWhatsappWebhook(req: WhatsappRequest): Promise<WhatsappResponse> {
+  if (req.method !== 'POST') return { status: 405, body: { error: 'Method not allowed' } }
+
+  const body = (req.body as Record<string, unknown> | null) ?? {}
+  const entries = Array.isArray(body.entry) ? (body.entry as unknown[][]) : []
+  const messages: Array<Record<string, unknown>> = []
+
+  for (const entry of entries) {
+    const changes = Array.isArray((entry as unknown[])[1]) ? ((entry as unknown[])[1] as Record<string, unknown>[]) : []
+    for (const change of changes) {
+      const value = (change as Record<string, unknown>)?.value as Record<string, unknown> | undefined
+      const msgs = Array.isArray(value?.messages) ? (value?.messages as Record<string, unknown>[]) : []
+      for (const m of msgs) messages.push(m)
+    }
+  }
+
+  const processed: string[] = []
+
+  for (const message of messages) {
+    const msgType = typeof message?.type === 'string' ? message.type : ''
+    let transcript = ''
+    if (msgType === 'text') {
+      const text = (message?.text as Record<string, unknown> | undefined)?.extendedText?.text
+      if (typeof text === 'string') transcript = text.trim()
+    } else if (msgType === 'image') {
+      const caption = (message?.image as Record<string, unknown> | undefined)?.caption
+      if (typeof caption === 'string') transcript = caption.trim()
+    }
+
+    if (!transcript) continue
+
+    const url = req.env.SUPABASE_URL
+    const anonKey = req.env.SUPABASE_ANON_KEY
+    if (!url || !anonKey) return { status: 500, body: { error: 'Server is missing Supabase configuration' } }
+
+    const ctx: DbContext = { url, anonKey, token: req.authorization?.startsWith('Bearer ') ? req.authorization.slice(7).trim() : '' }
+    const apiKey = req.env.GROQ_API_KEY
+    if (!apiKey) return { status: 503, body: { error: 'AI parsing is not configured. Add GROQ_API_KEY on the server.' } }
+
+    const userPrompt = `Default currency: NGN\nTranscript: ${transcript}`
+    const raw = await callGroq(apiKey, [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: userPrompt },
+    ], req.env.GROQ_MODEL)
+    let parsed: { candidates?: unknown; unparsedText?: unknown }
+    try { parsed = JSON.parse(raw) } catch { parsed = { candidates: [] } }
+    const candidates = Array.isArray(parsed.candidates) ? parsed.candidates.slice(0, 20) : []
+
+    const householdId = req.env.WHATSAPP_HOUSEHOLD_ID
+    if (!householdId) {
+      return { status: 200, body: { received: messages.length, created: 0, note: 'WHATSAPP_HOUSEHOLD_ID not configured; skipped capture creation' } }
+    }
+
+    for (const c of candidates) {
+      const obj = (c ?? {}) as Record<string, unknown>
+      const amount = typeof obj.amount === 'number' && Number.isFinite(obj.amount) ? obj.amount : null
+      if (!amount) continue
+      const description = typeof obj.description === 'string' ? obj.description.slice(0, 140) : 'WhatsApp expense'
+      await insertCapture(ctx, {
+        household_id: householdId,
+        description,
+        amount,
+        currency: typeof obj.currency === 'string' ? obj.currency.toUpperCase().slice(0, 3) : 'NGN',
+        date: typeof obj.date === 'string' ? obj.date.slice(0, 10) : new Date().toISOString().slice(0, 10),
+        source: 'voice',
+        status: 'needs_review',
+      })
+      processed.push(description)
+    }
+  }
+
+  return { status: 200, body: { received: messages.length, created: processed.length, createdItems: processed } }
+}
+
+interface VercelRequest {
+  method?: string
+  headers: Record<string, string | string[] | undefined>
+  query?: Record<string, string | string[] | undefined>
+  body?: unknown
+}
+interface VercelResponse {
+  status(code: number): VercelResponse
+  json(body: unknown): void
+}
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  const url = req.query?.['hub.mode']
+  const token = req.query?.['hub.verify']
+  const challenge = req.query?.['hub.challenge']
+
+  if (req.method === 'GET') {
+    if (url === 'subscribe' && token && token === (process.env.WHATSAPP_VERIFY_TOKEN ?? '')) {
+      res.status(200).json({ challenge: challenge })
+      return
+    }
+    res.status(404).json({ error: 'Not found' })
+    return
+  }
+
+  const authorization = typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined
+  const result = await handleWhatsappWebhook({
+    method: req.method ?? 'POST',
+    authorization,
+    body: req.body,
+    env: {
+      SUPABASE_URL: process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL,
+      SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY,
+      GROQ_API_KEY: process.env.GROQ_API_KEY,
+      GROQ_MODEL: process.env.GROQ_MODEL,
+      WHATSAPP_HOUSEHOLD_ID: process.env.WHATSAPP_HOUSEHOLD_ID,
+      WHATSAPP_VERIFY_TOKEN: process.env.WHATSAPP_VERIFY_TOKEN,
+    },
+  })
+  res.status(result.status).json(result.body)
+}

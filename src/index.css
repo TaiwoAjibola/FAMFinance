@@ -276,7 +276,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .row-actions {
-    opacity: 0;
+    opacity: 1;
   }
 
   .group:hover .row-actions,

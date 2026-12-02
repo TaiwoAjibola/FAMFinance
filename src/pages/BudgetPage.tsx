@@ -7,10 +7,10 @@ import { formatCurrency, getCurrentMonth, getMonthLabel, previousMonth, nextMont
 import { SUGGESTED_EXPENSE_CATEGORIES, SUGGESTED_INCOME_CATEGORIES } from '@/lib/categories'
 import { Layout } from '@/components/layout/Layout'
 import { Table, Th, Td } from '@/components/Table'
-import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Repeat, Tag, Settings, Wallet, History } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Repeat, Tag, Settings, Wallet, History, Users, Check, X } from 'lucide-react'
 import { IconButton } from '@/components/ui/IconButton'
 import { Modal } from '@/components/ui/Modal'
-import type { Category, BudgetItem, MonthlyBudget, Account, BudgetPayment } from '@/types'
+import type { Category, BudgetItem, MonthlyBudget, Account, BudgetPayment, ExternalObligation } from '@/types'
 
 export function BudgetPage() {
   const { user } = useAuth()
@@ -26,13 +26,15 @@ export function BudgetPage() {
   // Budget item forms
   const [addingItem, setAddingItem] = useState(false)
   const [editingItem, setEditingItem] = useState<string | null>(null)
-  const [editForm, setEditForm] = useState({ budgeted_amount: '', is_recurring: false })
+  const [editForm, setEditForm] = useState({ budgeted_amount: '', is_recurring: false, use_percent: false, percent: '' })
   const [addForm, setAddForm] = useState({
     mode: 'category' as 'category' | 'custom',
     category_id: '',
     custom_name: '',
     budgeted_amount: '',
     is_recurring: false,
+    use_percent: false,
+    percent: '',
   })
   const [saving, setSaving] = useState(false)
 
@@ -51,6 +53,12 @@ export function BudgetPage() {
   const [editingCategory, setEditingCategory] = useState<string | null>(null)
   const [catForm, setCatForm] = useState({ name: '' })
   const [catSaving, setCatSaving] = useState(false)
+
+  // External obligations (family support, counterparties, staff wages, ajo/cooperatives, diaspora funders)
+  const [externalObligations, setExternalObligations] = useState<ExternalObligation[]>([])
+  const [showObligations, setShowObligations] = useState(false)
+  const [obligationForm, setObligationForm] = useState({ person_name: '', relationship: 'family', obligation_type: 'family_support', amount: '', due_date: '', notes: '' })
+  const [savingObligation, setSavingObligation] = useState(false)
 
   useEffect(() => {
     if (!household) return
@@ -161,6 +169,13 @@ export function BudgetPage() {
     }
     setMonthOverview(overview)
 
+    const { data: obligations } = await supabase
+      .from('external_obligations')
+      .select('*')
+      .eq('household_id', household.id)
+      .order('created_at', { ascending: false })
+    setExternalObligations(obligations || [])
+
     setLoading(false)
   }
 
@@ -175,21 +190,27 @@ export function BudgetPage() {
 
     if (!prevBudget) return
 
-    const { data: recurringItems } = await supabase
+    const { data: prevItems } = await supabase
       .from('budget_items')
       .select('*')
       .eq('budget_id', prevBudget.id)
-      .eq('is_recurring', true)
 
-    if (!recurringItems || recurringItems.length === 0) return
+    if (!prevItems) return
 
-    const newItems = recurringItems.map((item) => ({
+    const itemsToCopy = (prevItems || []).filter(
+      (item) => item.is_recurring || (item.percent_of_income ?? 0) > 0
+    )
+
+    if (itemsToCopy.length === 0) return
+
+    const newItems = itemsToCopy.map((item) => ({
       budget_id: newBudgetId,
       category_id: item.category_id,
       custom_name: item.custom_name,
       budgeted_amount: item.budgeted_amount,
       spent_amount: 0,
-      is_recurring: true,
+      is_recurring: item.is_recurring,
+      percent_of_income: item.percent_of_income ?? null,
     }))
 
     await supabase.from('budget_items').insert(newItems)
@@ -252,25 +273,118 @@ export function BudgetPage() {
     await fetchData()
   }
 
+  // --- External obligations (Bet 2: external ecosystem management) ---
+
+  const fetchExternalObligations = async () => {
+    if (!household) return
+    const { data } = await supabase
+      .from('external_obligations')
+      .select('*')
+      .eq('household_id', household.id)
+      .order('created_at', { ascending: false })
+    setExternalObligations((data as ExternalObligation[]) || [])
+  }
+
+  const handleSaveObligation = async () => {
+    if (!household) return
+    const amount = parseInt(obligationForm.amount) || 0
+    if (!obligationForm.person_name.trim() || !amount) return
+    setSavingObligation(true)
+    const { error } = await supabase.from('external_obligations').insert({
+      household_id: household.id,
+      person_name: obligationForm.person_name.trim(),
+      relationship: obligationForm.relationship || 'family',
+      obligation_type: obligationForm.obligation_type || 'family_support',
+      amount,
+      currency: 'NGN',
+      due_date: obligationForm.due_date || null,
+      status: 'scheduled',
+      notes: obligationForm.notes?.trim() || null,
+    })
+    if (!error) {
+      setShowObligations(false)
+      setObligationForm({ person_name: '', relationship: 'family', obligation_type: 'family_support', amount: '', due_date: '', notes: '' })
+      await fetchExternalObligations()
+    }
+    setSavingObligation(false)
+  }
+
+  const handleUpdateObligationStatus = async (id: string, status: ExternalObligation['status']) => {
+    const { error } = await supabase
+      .from('external_obligations')
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq('id', id)
+    if (!error) await fetchExternalObligations()
+  }
+
+  const handleDeleteObligation = async (id: string) => {
+    if (!confirm('Delete this external obligation?')) return
+    const { error } = await supabase.from('external_obligations').delete().eq('id', id)
+    if (!error) await fetchExternalObligations()
+  }
+
   // --- Budget item CRUD ---
+
+  // --- Savings sync for percent-based budget allocations ---
+  // If a percent-based budget item targets a savings category, reflect it into
+  // the savings goals (savings page) using the computed budgeted amount.
+
+  const applyPercentSavings = async (name: string, amount: number) => {
+    const lower = name.toLowerCase()
+    const isSavings = ['saving', 'savings', 'invest', 'investment', 'deposit', 'thrift', 'emergency'].some((k) => lower.includes(k))
+    if (!isSavings || !household) return
+    const { data: goals } = await supabase
+      .from('savings_goals')
+      .select('id, name')
+      .eq('household_id', household.id)
+      .eq('name', name)
+      .order('created_at', { ascending: false })
+      .limit(1)
+    const goal = goals?.[0]
+    if (goal) {
+      await supabase.from('savings_goals').update({ target_amount: amount }).eq('id', goal.id)
+    } else {
+      await supabase.from('savings_goals').insert({
+        household_id: household.id,
+        name,
+        target_amount: amount,
+        status: 'active',
+      })
+    }
+  }
 
   const handleAddItem = async () => {
     if (!budget) return
     if (addForm.mode === 'category' && !addForm.category_id) return
     if (addForm.mode === 'custom' && !addForm.custom_name.trim()) return
-    if (!addForm.budgeted_amount) return
+
+    let budgeted = parseInt(addForm.budgeted_amount) || 0
+    let percent: number | null = null
+    if (addForm.use_percent) {
+      const pct = parseFloat(addForm.percent) || 0
+      if (pct <= 0) return
+      budgeted = Math.round(((budget.total_income || 0) * pct) / 100)
+      percent = pct
+    }
+    if (!addForm.use_percent && !budgeted) return
     setSaving(true)
 
     await supabase.from('budget_items').insert({
       budget_id: budget.id,
       category_id: addForm.mode === 'category' ? addForm.category_id : null,
       custom_name: addForm.mode === 'custom' ? addForm.custom_name.trim() : null,
-      budgeted_amount: parseInt(addForm.budgeted_amount) || 0,
+      budgeted_amount: budgeted,
       spent_amount: 0,
       is_recurring: addForm.is_recurring,
+      percent_of_income: percent,
     })
 
-    setAddForm({ mode: 'category', category_id: '', custom_name: '', budgeted_amount: '', is_recurring: false })
+    if (addForm.use_percent && budgeted > 0) {
+      const itemName = addForm.mode === 'category' ? availableCategories.find((c) => c.id === addForm.category_id)?.name || addForm.custom_name || 'Savings' : addForm.custom_name || 'Savings'
+      await applyPercentSavings(itemName, budgeted)
+    }
+
+    setAddForm({ mode: 'category', category_id: '', custom_name: '', budgeted_amount: '', is_recurring: false, use_percent: false, percent: '' })
     setAddingItem(false)
     await fetchData()
     setSaving(false)
@@ -278,10 +392,26 @@ export function BudgetPage() {
 
   const handleUpdateItem = async (itemId: string) => {
     setSaving(true)
+    let amount = parseInt(editForm.budgeted_amount) || 0
+    let percent: number | null = null
+    if (editForm.use_percent) {
+      const pct = parseFloat(editForm.percent) || 0
+      if (pct > 0) {
+        amount = Math.round(((budget?.total_income || 0) * pct) / 100)
+        percent = pct
+      }
+    }
     await supabase
       .from('budget_items')
-      .update({ budgeted_amount: parseInt(editForm.budgeted_amount) || 0, is_recurring: editForm.is_recurring })
+      .update({ budgeted_amount: amount, is_recurring: editForm.is_recurring, percent_of_income: editForm.use_percent ? percent : null })
       .eq('id', itemId)
+
+    if (editForm.use_percent && amount > 0) {
+      const editingItemRow = budgetItems.find((i) => i.id === itemId)
+      const name = editingItemRow?.category?.name || editingItemRow?.custom_name || 'Savings'
+      await applyPercentSavings(name, amount)
+    }
+
     setEditingItem(null)
     await fetchData()
     setSaving(false)
@@ -586,7 +716,7 @@ export function BudgetPage() {
               footer={
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                   <button onClick={() => setAddingItem(false)} className="btn-secondary">Cancel</button>
-                  <button onClick={handleAddItem} disabled={saving || (addForm.mode === 'category' && !addForm.category_id) || (addForm.mode === 'custom' && !addForm.custom_name.trim()) || !addForm.budgeted_amount} className="btn-primary">{saving ? 'Saving...' : 'Add item'}</button>
+                  <button onClick={handleAddItem} disabled={saving || (addForm.mode === 'category' && !addForm.category_id) || (addForm.mode === 'custom' && !addForm.custom_name.trim()) || (!addForm.use_percent && !addForm.budgeted_amount)} className="btn-primary">{saving ? 'Saving...' : 'Add item'}</button>
                 </div>
               }
             >
@@ -610,10 +740,18 @@ export function BudgetPage() {
                       <input id="add-custom-name" type="text" value={addForm.custom_name} onChange={(e) => setAddForm({ ...addForm, custom_name: e.target.value })} className="input-field" placeholder="e.g. Birthday gift" />
                     </div>
                   )}
-                  <div>
-                    <label htmlFor="add-amount" className="label">Budgeted amount (₦)</label>
-                    <input id="add-amount" type="number" value={addForm.budgeted_amount} onChange={(e) => setAddForm({ ...addForm, budgeted_amount: e.target.value })} className="input-field" placeholder="0" />
-                  </div>
+                  {addForm.use_percent ? (
+                    <div>
+                      <label htmlFor="add-percent" className="label">Percent of income</label>
+                      <input id="add-percent" type="number" min="0" max="100" step="0.01" value={addForm.percent} onChange={(e) => setAddForm({ ...addForm, percent: e.target.value })} className="input-field" placeholder="0" />
+                      <p className="mt-1 text-xs text-text-muted">Budgeted = income × percent (e.g. 30% of income)</p>
+                    </div>
+                  ) : (
+                    <div>
+                      <label htmlFor="add-amount" className="label">Budgeted amount (₦)</label>
+                      <input id="add-amount" type="number" value={addForm.budgeted_amount} onChange={(e) => setAddForm({ ...addForm, budgeted_amount: e.target.value })} className="input-field" placeholder="0" />
+                    </div>
+                  )}
                   <div className="flex items-end gap-4">
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input type="checkbox" checked={addForm.is_recurring} onChange={(e) => setAddForm({ ...addForm, is_recurring: e.target.checked })} className="h-4 w-4 rounded border-border text-cta focus:ring-cta" />
@@ -621,6 +759,10 @@ export function BudgetPage() {
                     </label>
                   </div>
                 </div>
+                <label className="mt-4 flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={addForm.use_percent} onChange={(e) => setAddForm({ ...addForm, use_percent: e.target.checked })} className="h-4 w-4 rounded border-border text-cta focus:ring-cta" />
+                  <span className="text-sm text-text">Use percentage of income instead of fixed amount</span>
+                </label>
               </div>
             </Modal>
 
@@ -640,22 +782,46 @@ export function BudgetPage() {
               }
             >
               <div className="space-y-4">
-                <div>
-                  <label htmlFor="edit-budget-amount" className="label">Planned amount</label>
-                  <input
-                    id="edit-budget-amount"
-                    type="number"
-                    inputMode="decimal"
-                    value={editForm.budgeted_amount}
-                    onChange={(e) => setEditForm({ ...editForm, budgeted_amount: e.target.value })}
-                    className="input-field"
-                    placeholder="0"
-                    autoFocus
-                  />
-                </div>
+                {editForm.use_percent ? (
+                  <div>
+                    <label htmlFor="edit-percent" className="label">Percent of income</label>
+                    <input
+                      id="edit-percent"
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={editForm.percent}
+                      onChange={(e) => setEditForm({ ...editForm, percent: e.target.value })}
+                      className="input-field"
+                      placeholder="0"
+                      autoFocus
+                    />
+                    <p className="mt-1 text-xs text-text-muted">Budgeted = income × percent (e.g. 30% of income)</p>
+                  </div>
+                ) : (
+                  <div>
+                    <label htmlFor="edit-budget-amount" className="label">Planned amount</label>
+                    <input
+                      id="edit-budget-amount"
+                      type="number"
+                      inputMode="decimal"
+                      value={editForm.budgeted_amount}
+                      onChange={(e) => setEditForm({ ...editForm, budgeted_amount: e.target.value })}
+                      className="input-field"
+                      placeholder="0"
+                      autoFocus
+                    />
+                  </div>
+                )}
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={editForm.is_recurring} onChange={(e) => setEditForm({ ...editForm, is_recurring: e.target.checked })} className="h-4 w-4 rounded border-border text-cta focus:ring-cta" />
                   <span className="text-sm text-text">Recurs every month</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={editForm.use_percent} onChange={(e) => setEditForm({ ...editForm, use_percent: e.target.checked })} className="h-4 w-4 rounded border-border text-cta focus:ring-cta" />
+                  <span className="text-sm text-text">Use percentage of income instead of fixed amount</span>
                 </label>
               </div>
             </Modal>
@@ -745,6 +911,11 @@ export function BudgetPage() {
                                   </span>
                                 )}
                                 {!item.category_id && item.custom_name && <span className="rounded bg-surface-alt px-1.5 py-0.5 text-[10px] text-text-muted">Custom</span>}
+                                {item.percent_of_income ? (
+                                  <span className="inline-flex items-center rounded bg-cta/10 px-1.5 py-0.5 text-[10px] font-medium text-cta">
+                                    {Math.round(item.percent_of_income)}% of income
+                                  </span>
+                                ) : null}
                                 {isFullyPaid && <span className="rounded bg-success/10 px-1.5 py-0.5 text-[10px] font-medium text-success">Paid</span>}
                               </div>
                             </Td>
@@ -790,7 +961,7 @@ export function BudgetPage() {
                                   <IconButton
                                     icon={Pencil}
                                     label="Edit"
-                                    onClick={() => { setEditingItem(item.id); setEditForm({ budgeted_amount: String(item.budgeted_amount), is_recurring: item.is_recurring }) }}
+                                    onClick={() => { setEditingItem(item.id); setEditForm({ budgeted_amount: String(item.budgeted_amount), is_recurring: item.is_recurring, use_percent: !!item.percent_of_income, percent: item.percent_of_income ? String(item.percent_of_income) : '' }) }}
                                   />
                                   <IconButton icon={Trash2} label="Delete" variant="danger" onClick={() => handleDeleteItem(item.id)} />
                               </div>
@@ -852,6 +1023,111 @@ export function BudgetPage() {
                   </tfoot>
                 )}
               </Table>
+            </div>
+
+            {/* External obligations (family support, counterparties, staff, ajo/cooperatives, diaspora funders) */}
+            <div className="card">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-lg font-semibold text-text">External obligations</h2>
+                <button onClick={() => setShowObligations(!showObligations)} className="flex items-center gap-2 text-sm text-cta hover:text-cta-light cursor-pointer">
+                  <Plus className="h-4 w-4" />
+                  {showObligations ? 'Close' : 'Add obligation'}
+                </button>
+              </div>
+
+              {showObligations && (
+                <div className="mb-4 rounded-lg border border-border p-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <input
+                      value={obligationForm.person_name}
+                      onChange={(e) => setObligationForm({ ...obligationForm, person_name: e.target.value })}
+                      placeholder="Person or counterparty"
+                      className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-cta"
+                    />
+                    <select
+                      value={obligationForm.relationship}
+                      onChange={(e) => setObligationForm({ ...obligationForm, relationship: e.target.value })}
+                      className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-cta"
+                    >
+                      <option value="family">Family</option>
+                      <option value="friend">Friend</option>
+                      <option value="relative">Relative</option>
+                      <option value="staff">Staff</option>
+                      <option value="partner">Partner</option>
+                      <option value="other">Other</option>
+                    </select>
+                    <select
+                      value={obligationForm.obligation_type}
+                      onChange={(e) => setObligationForm({ ...obligationForm, obligation_type: e.target.value })}
+                      className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-cta"
+                    >
+                      <option value="family_support">Family support</option>
+                      <option value="staff_wage">Staff wage / stipend</option>
+                      <option value="savings_pool">Savings pool / ajo / esusu</option>
+                      <option value="diaspora_fund">Diaspora fund</option>
+                      <option value="counterparty">Counterparty (landlord, school, etc.)</option>
+                      <option value="other">Other</option>
+                    </select>
+                    <input
+                      type="number"
+                      min={0}
+                      value={obligationForm.amount}
+                      onChange={(e) => setObligationForm({ ...obligationForm, amount: e.target.value })}
+                      placeholder="Amount"
+                      className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-cta"
+                    />
+                    <input
+                      type="date"
+                      value={obligationForm.due_date}
+                      onChange={(e) => setObligationForm({ ...obligationForm, due_date: e.target.value })}
+                      className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-cta"
+                    />
+                    <input
+                      value={obligationForm.notes}
+                      onChange={(e) => setObligationForm({ ...obligationForm, notes: e.target.value })}
+                      placeholder="Notes (optional)"
+                      className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-cta sm:col-span-2"
+                    />
+                  </div>
+                  <div className="mt-3 flex justify-end gap-2">
+                    <button onClick={() => setShowObligations(false)} className="btn-secondary">Cancel</button>
+                    <button onClick={() => void handleSaveObligation()} disabled={savingObligation} className="btn-primary">Save obligation</button>
+                  </div>
+                </div>
+              )}
+
+              {externalObligations.length === 0 ? (
+                <p className="text-sm text-text-muted">
+                  No external obligations tracked yet. Family support, staff wages, ajo/susu pools, diaspora funders and counterparties can be managed here.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {externalObligations.map((o) => (
+                    <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
+                      <div className="flex items-center gap-2">
+                        <Users className="h-4 w-4 text-text-muted" />
+                        <span className="text-sm font-medium text-text">{o.person_name}</span>
+                        <span className="text-xs text-text-muted">· {o.relationship}</span>
+                        <span className="rounded bg-surface-alt px-1.5 py-0.5 text-[10px] text-text-muted">{o.obligation_type}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium text-text">{formatCurrency(o.amount)}</span>
+                        {o.due_date ? <span className="text-xs text-text-muted">due {o.due_date}</span> : null}
+                        <span className={`badge ${o.status === 'paid' ? 'badge-success' : o.status === 'waived' ? 'badge-neutral' : o.status === 'overdue' ? 'badge-danger' : 'badge-warning'}`}>{o.status}</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {o.status !== 'paid' && (
+                          <IconButton icon={Check} label="Mark obligation as paid" onClick={() => handleUpdateObligationStatus(o.id, 'paid')} />
+                        )}
+                        {o.status !== 'waived' && (
+                          <IconButton icon={X} label="Mark obligation as waived" onClick={() => handleUpdateObligationStatus(o.id, 'waived')} />
+                        )}
+                        <IconButton icon={Trash2} label="Delete obligation" variant="danger" onClick={() => handleDeleteObligation(o.id)} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </>
         )}

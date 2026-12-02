@@ -133,6 +133,7 @@ export interface BudgetItem {
   budgeted_amount: number
   spent_amount: number
   is_recurring: boolean
+  percent_of_income?: number | null
   category?: Category
 }
 
@@ -233,6 +234,22 @@ export interface SavingsGoal {
 }
 
 export type InstallmentStatus = 'pending' | 'paid' | 'skipped'
+
+export interface ExternalObligation {
+  id: string
+  household_id: string
+  person_name: string
+  relationship: string
+  obligation_type: string
+  amount: number
+  currency: string
+  due_date?: string | null
+  status: 'scheduled' | 'paid' | 'overdue' | 'waived'
+  notes?: string | null
+  source: string
+  created_at: string
+  updated_at: string
+}
 
 export interface DebtRepayment {
   id: string
