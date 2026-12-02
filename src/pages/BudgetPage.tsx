@@ -7,10 +7,36 @@ import { formatCurrency, getCurrentMonth, getMonthLabel, previousMonth, nextMont
 import { SUGGESTED_EXPENSE_CATEGORIES, SUGGESTED_INCOME_CATEGORIES } from '@/lib/categories'
 import { Layout } from '@/components/layout/Layout'
 import { Table, Th, Td } from '@/components/Table'
-import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Repeat, Tag, Settings, Wallet, History, Users, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Repeat, Tag, Settings, Wallet, History, Users, Ban } from 'lucide-react'
 import { IconButton } from '@/components/ui/IconButton'
 import { Modal } from '@/components/ui/Modal'
 import type { Category, BudgetItem, MonthlyBudget, Account, BudgetPayment, ExternalObligation, ObligationPayment } from '@/types'
+
+const OBLIGATION_TYPE_LABELS: Record<string, string> = {
+  family_support: 'Family support',
+  staff_wage: 'Staff wage',
+  savings_pool: 'Savings pool / ajo',
+  diaspora_fund: 'Diaspora fund',
+  counterparty: 'Counterparty',
+  other: 'Other',
+}
+
+const RELATIONSHIP_LABELS: Record<string, string> = {
+  family: 'Family',
+  friend: 'Friend',
+  relative: 'Relative',
+  staff: 'Staff',
+  partner: 'Partner',
+  other: 'Other',
+}
+
+function obligationTypeLabel(value: string): string {
+  return OBLIGATION_TYPE_LABELS[value] || value
+}
+
+function relationshipLabel(value: string): string {
+  return RELATIONSHIP_LABELS[value] || value
+}
 
 export function BudgetPage() {
   const { user } = useAuth()
@@ -21,6 +47,7 @@ export function BudgetPage() {
   const [categories, setCategories] = useState<Category[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [monthOverview, setMonthOverview] = useState({ expectedIncome: 0, receivedIncome: 0, plannedCount: 0, plannedTotal: 0 })
+  const availableIncome = monthOverview.receivedIncome + monthOverview.expectedIncome
   const [loading, setLoading] = useState(true)
 
   // Budget item forms
@@ -58,18 +85,20 @@ export function BudgetPage() {
   const [externalObligations, setExternalObligations] = useState<ExternalObligation[]>([])
   const [showObligations, setShowObligations] = useState(false)
   const [obligationForm, setObligationForm] = useState({ person_name: '', relationship: 'family', obligation_type: 'family_support', amount: '', due_date: '', notes: '' })
+  const [editingObligation, setEditingObligation] = useState<string | null>(null)
   const [savingObligation, setSavingObligation] = useState(false)
   const [payingObligation, setPayingObligation] = useState<string | null>(null)
   const [obligationPayForm, setObligationPayForm] = useState({ amount: '', date: new Date().toISOString().split('T')[0], account_id: '', notes: '' })
   const [payingObligationSaving, setPayingObligationSaving] = useState(false)
   const [obligationPayments, setObligationPayments] = useState<Record<string, ObligationPayment[]>>({})
+  const [showObligationPayments, setShowObligationPayments] = useState<string | null>(null)
 
   useEffect(() => {
     if (!household) return
     fetchData()
   }, [household, currentMonth])
 
-  const fetchData = async () => {
+  async function fetchData() {
     if (!household) return
     setLoading(true)
 
@@ -108,12 +137,14 @@ export function BudgetPage() {
       .order('name')
     setAccounts(accts || [])
 
+    let fetchedItems: BudgetItem[] = []
     if (budgetData) {
       const { data: items } = await supabase
         .from('budget_items')
         .select('*, category:categories(*)')
         .eq('budget_id', budgetData.id)
-      setBudgetItems(items || [])
+      fetchedItems = items || []
+      setBudgetItems(fetchedItems)
 
       // Fetch payments for all items
       if (items && items.length > 0) {
@@ -172,6 +203,31 @@ export function BudgetPage() {
         .reduce((sum, p) => sum + p.amount, 0),
     }
     setMonthOverview(overview)
+
+    // Keep the stored monthly income in sync so percent-based items and any
+    // future reports read from the same figure the page shows.
+    const totalIncome = overview.receivedIncome + overview.expectedIncome
+    if (budgetData && budgetData.total_income !== totalIncome) {
+      await supabase.from('monthly_budgets').update({ total_income: totalIncome }).eq('id', budgetData.id)
+      setBudget({ ...budgetData, total_income: totalIncome })
+    }
+
+    // Percent-based items are derived from income. Recompute their budgeted
+    // amount when income changes so the list and totals stay truthful.
+    const percentItems = fetchedItems.filter((item) => (item.percent_of_income ?? 0) > 0)
+    const updatedAmounts: Record<string, number> = {}
+    for (const item of percentItems) {
+      const expected = Math.round((totalIncome * (item.percent_of_income ?? 0)) / 100)
+      if (expected !== item.budgeted_amount) {
+        updatedAmounts[item.id] = expected
+        await supabase.from('budget_items').update({ budgeted_amount: expected }).eq('id', item.id)
+      }
+    }
+    if (Object.keys(updatedAmounts).length > 0) {
+      setBudgetItems((current) => current.map((item) => (
+        updatedAmounts[item.id] !== undefined ? { ...item, budgeted_amount: updatedAmounts[item.id] } : item
+      )))
+    }
 
     await fetchObligationData()
 
@@ -300,20 +356,33 @@ export function BudgetPage() {
     if (!household) return
     const amount = parseInt(obligationForm.amount) || 0
     if (!obligationForm.person_name.trim() || !amount) return
+    if (editingObligation && amount < obligationPaidTotal(editingObligation)) {
+      alert(`This obligation already has ${formatCurrency(obligationPaidTotal(editingObligation))} recorded in payments. The amount cannot be lower than that.`)
+      return
+    }
     setSavingObligation(true)
-    const { error } = await supabase.from('external_obligations').insert({
-      household_id: household.id,
+    const fields = {
       person_name: obligationForm.person_name.trim(),
       relationship: obligationForm.relationship || 'family',
       obligation_type: obligationForm.obligation_type || 'family_support',
       amount,
       currency: 'NGN',
       due_date: obligationForm.due_date || null,
-      status: 'scheduled',
       notes: obligationForm.notes?.trim() || null,
-    })
-    if (!error) {
+    }
+    const { error } = editingObligation
+      ? await supabase
+          .from('external_obligations')
+          .update({ ...fields, updated_at: new Date().toISOString() })
+          .eq('id', editingObligation)
+      : await supabase
+          .from('external_obligations')
+          .insert({ ...fields, household_id: household.id, status: 'scheduled' })
+    if (error) {
+      alert('Error saving obligation: ' + error.message)
+    } else {
       setShowObligations(false)
+      setEditingObligation(null)
       setObligationForm({ person_name: '', relationship: 'family', obligation_type: 'family_support', amount: '', due_date: '', notes: '' })
       await fetchObligationData()
     }
@@ -329,7 +398,11 @@ export function BudgetPage() {
   }
 
   const handleDeleteObligation = async (id: string) => {
-    if (!confirm('Delete this external obligation?')) return
+    const paid = obligationPaidTotal(id)
+    const message = paid > 0
+      ? `Delete this obligation? ${formatCurrency(paid)} of recorded payments will stay in your ledger and account balances.`
+      : 'Delete this external obligation?'
+    if (!confirm(message)) return
     const { error } = await supabase.from('external_obligations').delete().eq('id', id)
     if (!error) await fetchObligationData()
   }
@@ -338,6 +411,13 @@ export function BudgetPage() {
     if (!user || !household || !obligationPayForm.amount || !obligationPayForm.account_id) return
     const amount = parseInt(obligationPayForm.amount) || 0
     if (amount <= 0) return
+
+    const alreadyPaid = (obligationPayments[obligation.id] || []).reduce((sum, p) => sum + p.amount, 0)
+    const remaining = Math.max(obligation.amount - alreadyPaid, 0)
+    if (amount > remaining) {
+      alert(`This payment is more than the ${formatCurrency(remaining)} still outstanding on this obligation.`)
+      return
+    }
     setPayingObligationSaving(true)
 
     const { data: txn, error: txnErr } = await supabase
@@ -348,7 +428,7 @@ export function BudgetPage() {
         category_id: null,
         type: 'expense',
         amount,
-        description: `${obligation.person_name} — ${obligation.obligation_type} (external obligation)`,
+        description: `${obligation.person_name} — ${obligationTypeLabel(obligation.obligation_type)} (external obligation)`,
         date: obligationPayForm.date,
         notes: obligationPayForm.notes || null,
         created_by: user.id,
@@ -375,7 +455,7 @@ export function BudgetPage() {
         .eq('id', obligationPayForm.account_id)
     }
 
-    await supabase.from('obligation_payments').insert({
+    const { error: paymentErr } = await supabase.from('obligation_payments').insert({
       obligation_id: obligation.id,
       household_id: household.id,
       amount,
@@ -385,15 +465,78 @@ export function BudgetPage() {
       transaction_id: txn?.id || null,
     })
 
-    await supabase
-      .from('external_obligations')
-      .update({ status: 'paid', updated_at: new Date().toISOString() })
-      .eq('id', obligation.id)
+    if (paymentErr) {
+      // Supabase's client cannot span these writes in one transaction, so undo
+      // the transaction/balance before surfacing the error.
+      if (freshAccount) {
+        await supabase
+          .from('accounts')
+          .update({ balance: freshAccount.balance })
+          .eq('id', obligationPayForm.account_id)
+      }
+      if (txn?.id) await supabase.from('transactions').delete().eq('id', txn.id)
+      alert('Error recording obligation payment: ' + paymentErr.message)
+      setPayingObligationSaving(false)
+      return
+    }
+
+    // Only mark the obligation paid once the payment history covers the full
+    // amount. Partial payments leave its current status intact.
+    if (alreadyPaid + amount >= obligation.amount) {
+      await supabase
+        .from('external_obligations')
+        .update({ status: 'paid', updated_at: new Date().toISOString() })
+        .eq('id', obligation.id)
+    }
 
     setPayingObligation(null)
     setObligationPayForm({ amount: '', date: new Date().toISOString().split('T')[0], account_id: '', notes: '' })
-    await fetchObligationData()
+    await fetchData()
     setPayingObligationSaving(false)
+  }
+
+  const handleRevertObligationPayment = async (payment: ObligationPayment, obligation: ExternalObligation) => {
+    if (!confirm(`Revert this payment of ${formatCurrency(payment.amount)}? The money will be returned to the account.`)) return
+
+    if (payment.account_id) {
+      const { data: acct } = await supabase
+        .from('accounts')
+        .select('balance')
+        .eq('id', payment.account_id)
+        .single()
+      if (acct) {
+        await supabase
+          .from('accounts')
+          .update({ balance: acct.balance + payment.amount })
+          .eq('id', payment.account_id)
+      }
+    }
+
+    if (payment.transaction_id) {
+      await supabase.from('transactions').delete().eq('id', payment.transaction_id)
+    }
+
+    await supabase.from('obligation_payments').delete().eq('id', payment.id)
+
+    if (obligation.status === 'paid') {
+      // Re-check the remaining payments instead of always reopening: another
+      // payment may still cover the full obligation.
+      const { data: remaining } = await supabase
+        .from('obligation_payments')
+        .select('amount')
+        .eq('obligation_id', obligation.id)
+      const remainingTotal = (remaining || []).reduce((sum, p) => sum + (p.amount || 0), 0)
+      await supabase
+        .from('external_obligations')
+        .update({
+          status: remainingTotal >= obligation.amount ? 'paid' : 'scheduled',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', obligation.id)
+    }
+
+    setShowObligationPayments(null)
+    await fetchData()
   }
 
   // --- Budget item CRUD ---
@@ -436,7 +579,7 @@ export function BudgetPage() {
     if (addForm.use_percent) {
       const pct = parseFloat(addForm.percent) || 0
       if (pct <= 0) return
-      budgeted = Math.round(((budget.total_income || 0) * pct) / 100)
+      budgeted = Math.round((availableIncome * pct) / 100)
       percent = pct
     }
     if (!addForm.use_percent && !budgeted) return
@@ -470,7 +613,7 @@ export function BudgetPage() {
     if (editForm.use_percent) {
       const pct = parseFloat(editForm.percent) || 0
       if (pct > 0) {
-        amount = Math.round(((budget?.total_income || 0) * pct) / 100)
+        amount = Math.round((availableIncome * pct) / 100)
         percent = pct
       }
     }
@@ -616,6 +759,14 @@ export function BudgetPage() {
     (cat) => !budgetItems.some((item) => item.category_id === cat.id)
   )
 
+  const obligationPaidTotal = (id: string) => (obligationPayments[id] || []).reduce((sum, p) => sum + p.amount, 0)
+  const obligationRemaining = (o: ExternalObligation) => Math.max(o.amount - obligationPaidTotal(o.id), 0)
+  const outstandingObligations = externalObligations
+    .filter((o) => o.status !== 'paid' && o.status !== 'waived')
+    .reduce((sum, o) => sum + obligationRemaining(o), 0)
+  const payingObligationRow = externalObligations.find((o) => o.id === payingObligation)
+  const showObligationPaymentsRow = externalObligations.find((o) => o.id === showObligationPayments)
+
   const payingItemRow = budgetItems.find((i) => i.id === payingItem)
   const editingRow = budgetItems.find((i) => i.id === editingItem)
 
@@ -651,7 +802,7 @@ export function BudgetPage() {
         ) : (
           <>
             {/* Summary cards */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="stat-card">
                 <p className="stat-label">Total budgeted</p>
                 <p className="stat-value">{formatCurrency(totalBudgeted)}</p>
@@ -665,6 +816,10 @@ export function BudgetPage() {
                 <p className={`stat-value ${variance >= 0 ? 'text-success' : 'text-danger'}`}>
                   {formatCurrency(Math.abs(variance))}
                 </p>
+              </div>
+              <div className="stat-card">
+                <p className="stat-label">External obligations</p>
+                <p className="stat-value">{formatCurrency(outstandingObligations)}</p>
               </div>
             </div>
 
@@ -817,7 +972,7 @@ export function BudgetPage() {
                     <div>
                       <label htmlFor="add-percent" className="label">Percent of income</label>
                       <input id="add-percent" type="number" min="0" max="100" step="0.01" value={addForm.percent} onChange={(e) => setAddForm({ ...addForm, percent: e.target.value })} className="input-field" placeholder="0" />
-                      <p className="mt-1 text-xs text-text-muted">Budgeted = income × percent (e.g. 30% of income)</p>
+                      <p className="mt-1 text-xs text-text-muted">Budgeted = available income × percent. Available this month: {formatCurrency(availableIncome)}.</p>
                     </div>
                   ) : (
                     <div>
@@ -871,7 +1026,7 @@ export function BudgetPage() {
                       placeholder="0"
                       autoFocus
                     />
-                    <p className="mt-1 text-xs text-text-muted">Budgeted = income × percent (e.g. 30% of income)</p>
+                    <p className="mt-1 text-xs text-text-muted">Budgeted = available income × percent. Available this month: {formatCurrency(availableIncome)}.</p>
                   </div>
                 ) : (
                   <div>
@@ -1100,9 +1255,30 @@ export function BudgetPage() {
 
             {/* External obligations (family support, counterparties, staff, ajo/cooperatives, diaspora funders) */}
             <div className="card">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-text">External obligations</h2>
-                <button onClick={() => setShowObligations(!showObligations)} className="flex items-center gap-2 text-sm text-cta hover:text-cta-light cursor-pointer">
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-semibold text-text">External obligations</h2>
+                  <p className="text-xs text-text-muted">
+                    {externalObligations.length === 0
+                      ? 'Track money that leaves the household for family, staff, ajo pools or counterparties.'
+                      : outstandingObligations > 0
+                        ? `${formatCurrency(outstandingObligations)} still outstanding`
+                        : 'All obligations are settled or waived.'}
+                  </p>
+                </div>
+                <button
+                  onClick={() => {
+                    if (showObligations) {
+                      setShowObligations(false)
+                      setEditingObligation(null)
+                    } else {
+                      setEditingObligation(null)
+                      setObligationForm({ person_name: '', relationship: 'family', obligation_type: 'family_support', amount: '', due_date: '', notes: '' })
+                      setShowObligations(true)
+                    }
+                  }}
+                  className="flex items-center gap-2 text-sm text-cta hover:text-cta-light cursor-pointer"
+                >
                   <Plus className="h-4 w-4" />
                   {showObligations ? 'Close' : 'Add obligation'}
                 </button>
@@ -1110,16 +1286,19 @@ export function BudgetPage() {
 
               {showObligations && (
                 <div className="mb-4 rounded-lg border border-border p-4">
+                  <p className="mb-3 text-sm font-medium text-text">{editingObligation ? 'Edit obligation' : 'New external obligation'}</p>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <input
                       value={obligationForm.person_name}
                       onChange={(e) => setObligationForm({ ...obligationForm, person_name: e.target.value })}
                       placeholder="Person or counterparty"
+                      aria-label="Person or counterparty"
                       className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-cta"
                     />
                     <select
                       value={obligationForm.relationship}
                       onChange={(e) => setObligationForm({ ...obligationForm, relationship: e.target.value })}
+                      aria-label="Relationship"
                       className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-cta"
                     >
                       <option value="family">Family</option>
@@ -1132,6 +1311,7 @@ export function BudgetPage() {
                     <select
                       value={obligationForm.obligation_type}
                       onChange={(e) => setObligationForm({ ...obligationForm, obligation_type: e.target.value })}
+                      aria-label="Obligation type"
                       className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-cta"
                     >
                       <option value="family_support">Family support</option>
@@ -1147,24 +1327,42 @@ export function BudgetPage() {
                       value={obligationForm.amount}
                       onChange={(e) => setObligationForm({ ...obligationForm, amount: e.target.value })}
                       placeholder="Amount"
+                      aria-label="Amount"
                       className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-cta"
                     />
                     <input
                       type="date"
                       value={obligationForm.due_date}
                       onChange={(e) => setObligationForm({ ...obligationForm, due_date: e.target.value })}
+                      aria-label="Due date"
                       className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-cta"
                     />
                     <input
                       value={obligationForm.notes}
                       onChange={(e) => setObligationForm({ ...obligationForm, notes: e.target.value })}
                       placeholder="Notes (optional)"
+                      aria-label="Notes"
                       className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-cta sm:col-span-2"
                     />
                   </div>
                   <div className="mt-3 flex justify-end gap-2">
-                    <button onClick={() => setShowObligations(false)} className="btn-secondary">Cancel</button>
-                    <button onClick={() => void handleSaveObligation()} disabled={savingObligation} className="btn-primary">Save obligation</button>
+                    <button
+                      onClick={() => {
+                        setShowObligations(false)
+                        setEditingObligation(null)
+                        setObligationForm({ person_name: '', relationship: 'family', obligation_type: 'family_support', amount: '', due_date: '', notes: '' })
+                      }}
+                      className="btn-secondary"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={() => void handleSaveObligation()}
+                      disabled={savingObligation || !obligationForm.person_name.trim() || (parseInt(obligationForm.amount) || 0) <= 0}
+                      className="btn-primary"
+                    >
+                      {savingObligation ? 'Saving...' : editingObligation ? 'Save changes' : 'Save obligation'}
+                    </button>
                   </div>
                 </div>
               )}
@@ -1175,35 +1373,54 @@ export function BudgetPage() {
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {externalObligations.map((o) => (
-                    <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
-                      <div className="flex items-center gap-2">
-                        <Users className="h-4 w-4 text-text-muted" />
-                        <span className="text-sm font-medium text-text">{o.person_name}</span>
-                        <span className="text-xs text-text-muted">· {o.relationship}</span>
-                        <span className="rounded bg-surface-alt px-1.5 py-0.5 text-[10px] text-text-muted">{o.obligation_type}</span>
+                  {externalObligations.map((o) => {
+                    const paid = obligationPaidTotal(o.id)
+                    const remaining = obligationRemaining(o)
+                    const paymentCount = obligationPayments[o.id]?.length || 0
+                    const isOverdue = o.status === 'scheduled' && !!o.due_date && o.due_date < new Date().toISOString().split('T')[0]
+                    const displayStatus = o.status === 'waived' ? 'waived' : remaining <= 0 ? 'paid' : isOverdue ? 'overdue' : o.status
+                    return (
+                      <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Users className="h-4 w-4 text-text-muted" />
+                          <span className="text-sm font-medium text-text">{o.person_name}</span>
+                          <span className="text-xs text-text-muted">· {relationshipLabel(o.relationship)}</span>
+                          <span className="rounded bg-surface-alt px-1.5 py-0.5 text-[10px] text-text-muted">{obligationTypeLabel(o.obligation_type)}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-text">{formatCurrency(o.amount)}</span>
+                          {paid > 0 ? <span className="text-xs text-success">paid {formatCurrency(paid)}</span> : null}
+                          {remaining > 0 && o.status !== 'waived' ? (
+                            <span className="text-xs text-text-muted">· {formatCurrency(remaining)} left</span>
+                          ) : null}
+                          {o.due_date ? <span className="text-xs text-text-muted">due {o.due_date}</span> : null}
+                          <span className={`badge ${displayStatus === 'paid' ? 'badge-success' : displayStatus === 'waived' ? 'badge-neutral' : displayStatus === 'overdue' ? 'badge-danger' : 'badge-warning'}`}>{displayStatus}</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {o.status !== 'paid' && o.status !== 'waived' && remaining > 0 && (
+                            <IconButton icon={Wallet} label="Pay obligation" onClick={() => { setPayingObligation(o.id); setObligationPayForm({ amount: String(remaining), date: new Date().toISOString().split('T')[0], account_id: '', notes: '' }) }} />
+                          )}
+                          <IconButton icon={Pencil} label="Edit obligation" onClick={() => {
+                            setEditingObligation(o.id)
+                            setObligationForm({
+                              person_name: o.person_name,
+                              relationship: o.relationship,
+                              obligation_type: o.obligation_type,
+                              amount: String(o.amount),
+                              due_date: o.due_date || '',
+                              notes: o.notes || '',
+                            })
+                            setShowObligations(true)
+                          }} />
+                          <IconButton icon={History} label={paymentCount > 0 ? `Payment history (${paymentCount})` : 'Payment history'} onClick={() => setShowObligationPayments(o.id)} />
+                          {displayStatus !== 'waived' && displayStatus !== 'paid' && (
+                            <IconButton icon={Ban} label="Mark obligation as waived" onClick={() => handleUpdateObligationStatus(o.id, 'waived')} />
+                          )}
+                          <IconButton icon={Trash2} label="Delete obligation" variant="danger" onClick={() => handleDeleteObligation(o.id)} />
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium text-text">{formatCurrency(o.amount)}</span>
-                        {o.due_date ? <span className="text-xs text-text-muted">due {o.due_date}</span> : null}
-                        {(obligationPayments[o.id]?.length || 0) > 0 ? (
-                          <span className="text-xs text-text-muted">
-                            {obligationPayments[o.id].length} payment{obligationPayments[o.id].length !== 1 ? 's' : ''}
-                          </span>
-                        ) : null}
-                        <span className={`badge ${o.status === 'paid' ? 'badge-success' : o.status === 'waived' ? 'badge-neutral' : o.status === 'overdue' ? 'badge-danger' : 'badge-warning'}`}>{o.status}</span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        {o.status !== 'paid' && (
-                          <IconButton icon={Wallet} label="Pay obligation" onClick={() => { setPayingObligation(o.id); setObligationPayForm({ amount: String(o.amount), date: new Date().toISOString().split('T')[0], account_id: '', notes: '' }) }} />
-                        )}
-                        {o.status !== 'waived' && (
-                          <IconButton icon={X} label="Mark obligation as waived" onClick={() => handleUpdateObligationStatus(o.id, 'waived')} />
-                        )}
-                        <IconButton icon={Trash2} label="Delete obligation" variant="danger" onClick={() => handleDeleteObligation(o.id)} />
-                      </div>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
             </div>
@@ -1211,8 +1428,8 @@ export function BudgetPage() {
             {/* Pay obligation modal */}
             <Modal
               open={!!payingObligation}
-              title={`Pay obligation${externalObligations.find((o) => o.id === payingObligation) ? ` — ${externalObligations.find((o) => o.id === payingObligation)?.person_name}` : ''}`}
-              description="This records a real expense and deducts from the chosen account. The obligation is marked paid when you confirm."
+              title={payingObligationRow ? `Pay obligation — ${payingObligationRow.person_name}` : 'Pay obligation'}
+              description="This records a real expense and deducts from the chosen account. A partial payment keeps the obligation open until the full amount is covered."
               onClose={() => setPayingObligation(null)}
               size="lg"
               footer={
@@ -1220,13 +1437,12 @@ export function BudgetPage() {
                   <button onClick={() => setPayingObligation(null)} className="btn-secondary">Cancel</button>
                   <button
                     onClick={() => {
-                      const obligation = externalObligations.find((o) => o.id === payingObligation)
-                      if (obligation) void handlePayObligation(obligation)
+                      if (payingObligationRow) void handlePayObligation(payingObligationRow)
                     }}
                     disabled={payingObligationSaving || !obligationPayForm.amount || !obligationPayForm.account_id}
                     className="btn-primary"
                   >
-                    {payingObligationSaving ? 'Saving...' : 'Pay & mark paid'}
+                    {payingObligationSaving ? 'Saving...' : 'Record payment'}
                   </button>
                 </div>
               }
@@ -1234,7 +1450,22 @@ export function BudgetPage() {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="ob-pay-amount" className="label">Amount (₦)</label>
-                  <input id="ob-pay-amount" type="number" value={obligationPayForm.amount} onChange={(e) => setObligationPayForm({ ...obligationPayForm, amount: e.target.value })} className="input-field" placeholder="0" autoFocus />
+                  <input
+                    id="ob-pay-amount"
+                    type="number"
+                    min={1}
+                    max={payingObligationRow ? obligationRemaining(payingObligationRow) : undefined}
+                    value={obligationPayForm.amount}
+                    onChange={(e) => setObligationPayForm({ ...obligationPayForm, amount: e.target.value })}
+                    className="input-field"
+                    placeholder="0"
+                    autoFocus
+                  />
+                  {payingObligationRow ? (
+                    <p className="mt-1 text-xs text-text-muted">
+                      {formatCurrency(obligationRemaining(payingObligationRow))} outstanding
+                    </p>
+                  ) : null}
                 </div>
                 <div>
                   <label htmlFor="ob-pay-date" className="label">Date</label>
@@ -1252,6 +1483,42 @@ export function BudgetPage() {
                   <input id="ob-pay-notes" type="text" value={obligationPayForm.notes} onChange={(e) => setObligationPayForm({ ...obligationPayForm, notes: e.target.value })} className="input-field" placeholder="e.g. Jan support" />
                 </div>
               </div>
+            </Modal>
+
+            {/* Obligation payment history */}
+            <Modal
+              open={!!showObligationPayments}
+              title={showObligationPaymentsRow ? `Payments — ${showObligationPaymentsRow.person_name}` : 'Obligation payments'}
+              description="Payments recorded against this obligation. Reverting a payment returns the money to the account and removes the linked expense."
+              onClose={() => setShowObligationPayments(null)}
+              size="lg"
+              footer={
+                <div className="flex justify-end">
+                  <button onClick={() => setShowObligationPayments(null)} className="btn-secondary">Close</button>
+                </div>
+              }
+            >
+              {showObligationPaymentsRow && (obligationPayments[showObligationPaymentsRow.id]?.length || 0) > 0 ? (
+                <div className="space-y-2">
+                  {(obligationPayments[showObligationPaymentsRow.id] || []).map((p) => (
+                    <div key={p.id} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
+                      <div className="text-sm">
+                        <span className="font-medium text-text">{formatCurrency(p.amount)}</span>
+                        <span className="text-text-muted"> · {p.date}</span>
+                        {p.notes ? <span className="text-text-muted"> · {p.notes}</span> : null}
+                      </div>
+                      <IconButton
+                        icon={Trash2}
+                        label="Revert this payment"
+                        variant="danger"
+                        onClick={() => void handleRevertObligationPayment(p, showObligationPaymentsRow)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-text-muted">No payments recorded yet.</p>
+              )}
             </Modal>
           </>
         )}

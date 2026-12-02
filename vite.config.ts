@@ -7,6 +7,7 @@ import { handleInsights } from './api/insights.ts'
 import { handleParseExpenses } from './api/parse-expenses.ts'
 import { handleWhatsappWebhook } from './api/whatsapp/webhook.ts'
 import { handleWhatsappSummary } from './api/whatsapp/summary.ts'
+import { handleExternalObligations } from './api/external-obligations.ts'
 import { computeAdminStats, AdminConfigError } from './dev/admin/stats.ts'
 
 /**
@@ -105,17 +106,76 @@ function whatsappDevApi(env: Record<string, string>): Plugin {
         const whatsappEnv = {
           SUPABASE_URL: env.VITE_SUPABASE_URL,
           SUPABASE_ANON_KEY: env.VITE_SUPABASE_ANON_KEY,
+          SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY,
+          CRON_SECRET: env.CRON_SECRET,
           GROQ_API_KEY: env.GROQ_API_KEY,
           GROQ_MODEL: env.GROQ_MODEL,
           WHATSAPP_HOUSEHOLD_ID: env.WHATSAPP_HOUSEHOLD_ID,
           WHATSAPP_VERIFY_TOKEN: env.WHATSAPP_VERIFY_TOKEN,
+          WHATSAPP_WEBHOOK_SECRET: env.WHATSAPP_WEBHOOK_SECRET,
           WHATSAPP_PHONE_NUMBER_ID: env.WHATSAPP_PHONE_NUMBER_ID,
           WHATSAPP_ACCESS_TOKEN: env.WHATSAPP_ACCESS_TOKEN,
           WHATSAPP_RECIPIENT_PHONE: env.WHATSAPP_RECIPIENT_PHONE,
         }
+
+        // Meta's webhook verification expects the raw challenge body.
+        const reqUrl = new URL(req.url ?? '/', 'http://localhost')
+        const isBase = path === '' || path === '/'
+        if (req.method === 'GET' && isBase) {
+          const mode = reqUrl.searchParams.get('hub.mode')
+          const verifyToken = reqUrl.searchParams.get('hub.verify_token')
+          if (mode === 'subscribe' && verifyToken && verifyToken === env.WHATSAPP_VERIFY_TOKEN) {
+            res.statusCode = 200
+            res.end(reqUrl.searchParams.get('hub.challenge') ?? '')
+          } else {
+            res.statusCode = 404
+            res.end('Not found')
+          }
+          return
+        }
+
+        if (isBase && env.WHATSAPP_WEBHOOK_SECRET && reqUrl.searchParams.get('secret') !== env.WHATSAPP_WEBHOOK_SECRET) {
+          res.statusCode = 401
+          res.end(JSON.stringify({ error: 'Unauthorized' }))
+          return
+        }
+
         const result = path === '/summary'
           ? await handleWhatsappSummary({ method: req.method, authorization: req.headers.authorization, body, env: whatsappEnv })
           : await handleWhatsappWebhook({ method: req.method, authorization: req.headers.authorization, body, env: whatsappEnv })
+        res.statusCode = result.status
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify(result.body))
+      })
+    },
+  }
+}
+
+/** Dev-only external obligations API, mirroring api/external-obligations.ts. */
+function externalObligationsDevApi(env: Record<string, string>): Plugin {
+  return {
+    name: 'famfinance-external-obligations-dev-api',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/api/external-obligations', async (req, res, next) => {
+        if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'PATCH') return next()
+        let raw = ''
+        for await (const chunk of req) raw += chunk
+        let body: unknown = {}
+        try {
+          body = raw ? JSON.parse(raw) : {}
+        } catch {
+          body = {}
+        }
+        const result = await handleExternalObligations({
+          method: req.method,
+          authorization: req.headers.authorization,
+          body,
+          env: {
+            SUPABASE_URL: env.VITE_SUPABASE_URL,
+            SUPABASE_ANON_KEY: env.VITE_SUPABASE_ANON_KEY,
+          },
+        })
         res.statusCode = result.status
         res.setHeader('Content-Type', 'application/json')
         res.end(JSON.stringify(result.body))
@@ -174,6 +234,7 @@ export default defineConfig(({ mode }) => {
     insightsDevApi(env),
     parseExpensesDevApi(env),
     whatsappDevApi(env),
+    externalObligationsDevApi(env),
     adminDevApi(env),
     VitePWA({
       registerType: 'autoUpdate',

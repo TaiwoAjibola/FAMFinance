@@ -2,7 +2,7 @@ import { supabase } from '@/lib/supabase'
 import { applyTransactionEffect } from '@/lib/transactions'
 import type { Account, Category } from '@/types'
 
-export type ExpenseCaptureSource = 'quick_entry' | 'daily_summary' | 'voice' | 'import' | 'manual'
+export type ExpenseCaptureSource = 'quick_entry' | 'daily_summary' | 'voice' | 'import' | 'manual' | 'whatsapp'
 export type ExpenseCaptureStatus = 'needs_review' | 'ready' | 'dismissed' | 'imported'
 
 export interface ExpenseCapture {

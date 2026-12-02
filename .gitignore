@@ -28,3 +28,6 @@ dist-ssr
 *.sln
 *.sw?
 .vercel
+
+# Vercel CLI local env pull (may contain OIDC tokens)
+.env.vercel

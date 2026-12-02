@@ -13,6 +13,8 @@
 export interface SummaryEnv {
   SUPABASE_URL?: string
   SUPABASE_ANON_KEY?: string
+  SUPABASE_SERVICE_ROLE_KEY?: string
+  CRON_SECRET?: string
   GROQ_API_KEY?: string
   GROQ_MODEL?: string
   WHATSAPP_HOUSEHOLD_ID?: string
@@ -68,14 +70,53 @@ export async function handleWhatsappSummary(req: SummaryRequest): Promise<Summar
 
   const url = req.env.SUPABASE_URL
   const anonKey = req.env.SUPABASE_ANON_KEY
+  const serviceKey = req.env.SUPABASE_SERVICE_ROLE_KEY
   if (!url || !anonKey) return { status: 500, body: { error: 'Server is missing Supabase configuration' } }
+  if (!serviceKey) return { status: 503, body: { error: 'SUPABASE_SERVICE_ROLE_KEY is required for scheduled summaries' } }
 
-  const ctx: DbContext = { url, anonKey, token: req.authorization?.startsWith('Bearer ') ? req.authorization.slice(7).trim() : '' }
+  // Scheduled calls present CRON_SECRET. Any other call must carry a signed-in
+  // Supabase session, which we verify before doing any work.
+  const cronSecret = req.env.CRON_SECRET
+  const authorization = req.authorization ?? ''
+  const isCron = !!cronSecret && authorization === `Bearer ${cronSecret}`
+  let sessionToken = ''
+  let sessionUserId = ''
+  if (!isCron) {
+    sessionToken = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : ''
+    if (!sessionToken) return { status: 401, body: { error: 'Call with a signed-in session or the cron secret' } }
+    const userResponse = await fetch(`${url}/auth/v1/user`, {
+      headers: { apikey: anonKey, Authorization: `Bearer ${sessionToken}` },
+    })
+    if (!userResponse.ok) return { status: 401, body: { error: 'Invalid session' } }
+    const user = (await userResponse.json()) as { id?: string }
+    sessionUserId = user.id ?? ''
+    if (!sessionUserId) return { status: 401, body: { error: 'Invalid session' } }
+  }
+
+  const ctx: DbContext = { url, anonKey: serviceKey, token: serviceKey }
   const householdId = req.env.WHATSAPP_HOUSEHOLD_ID
   if (!householdId) return { status: 503, body: { error: 'WHATSAPP_HOUSEHOLD_ID is not configured' } }
 
-  const recipient = ((req.body as Record<string, unknown> | null)?.recipient_phone as string | undefined) || req.env.WHATSAPP_RECIPIENT_PHONE || ''
-  if (!recipient) return { status: 400, body: { error: 'recipient_phone is required' } }
+  // Signed-in callers may only summarise a household they belong to.
+  if (!isCron) {
+    const membershipCtx: DbContext = { url, anonKey, token: sessionToken }
+    const memberships = await select<{ household_id: string }>(membershipCtx, 'household_members', {
+      select: 'household_id',
+      user_id: `eq.${sessionUserId}`,
+      household_id: `eq.${householdId}`,
+      limit: '1',
+    })
+    if (memberships.length === 0) return { status: 403, body: { error: 'You do not have access to this household' } }
+  }
+
+  // Prefer the configured household phone. Only fall back to a request-supplied
+  // number when the deployment has not pinned one — otherwise any signed-in user
+  // could use the bot to message arbitrary numbers.
+  const configuredRecipient = req.env.WHATSAPP_RECIPIENT_PHONE || ''
+  const bodyRecipient = (req.body as Record<string, unknown> | null)?.recipient_phone
+  const recipient = configuredRecipient
+    || (typeof bodyRecipient === 'string' ? bodyRecipient.trim() : '')
+  if (!recipient) return { status: 400, body: { error: 'WHATSAPP_RECIPIENT_PHONE is not configured' } }
 
   const now = new Date()
   const weekStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
@@ -91,10 +132,15 @@ export async function handleWhatsappSummary(req: SummaryRequest): Promise<Summar
   const expenses = (rows || []) as Array<{ amount?: number; description?: string; date?: string }>
   const total = expenses.reduce((sum, e) => sum + (e.amount ?? 0), 0)
   const count = expenses.length
+  const formattedTotal = new Intl.NumberFormat('en-NG', {
+    style: 'currency',
+    currency: 'NGN',
+    maximumFractionDigits: 0,
+  }).format(total)
 
   const summaryText = [
     "Here's your FamFinance weekly money snapshot.",
-    `In the last 7 days you recorded ${total} in expenses across ${count} transaction${count === 1 ? '' : 's'}.`,
+    `In the last 7 days you recorded ${formattedTotal} in expenses across ${count} transaction${count === 1 ? '' : 's'}.`,
     'Reply with any amounts, or just tell me what you spent — I will log it for review.',
   ].join(' ')
 
@@ -120,6 +166,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     env: {
       SUPABASE_URL: process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL,
       SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY,
+      SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+      CRON_SECRET: process.env.CRON_SECRET,
       GROQ_API_KEY: process.env.GROQ_API_KEY,
       GROQ_MODEL: process.env.GROQ_MODEL,
       WHATSAPP_HOUSEHOLD_ID: process.env.WHATSAPP_HOUSEHOLD_ID,

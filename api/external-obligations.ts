@@ -45,7 +45,9 @@ async function select<T = Record<string, unknown>>(ctx: DbContext, table: string
 }
 
 export async function handleExternalObligations(req: ExternalRequest): Promise<ExternalResponse> {
-  if (req.method !== 'GET' && req.method !== 'POST') return { status: 405, body: { error: 'Method not allowed' } }
+  if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'PATCH') {
+    return { status: 405, body: { error: 'Method not allowed' } }
+  }
 
   const url = req.env.SUPABASE_URL
   const anonKey = req.env.SUPABASE_ANON_KEY
@@ -72,6 +74,39 @@ export async function handleExternalObligations(req: ExternalRequest): Promise<E
   }
 
   const body = (req.body as Record<string, unknown> | null) ?? {}
+
+  // PATCH — update status (or a subset of fields)
+  if (req.method === 'PATCH') {
+    const id = typeof body.id === 'string' ? body.id : null
+    if (!id) return { status: 400, body: { error: 'id is required' } }
+    const allowedStatuses = new Set(['scheduled', 'paid', 'overdue', 'waived'])
+    if (typeof body.status === 'string' && !allowedStatuses.has(body.status)) {
+      return { status: 400, body: { error: 'Invalid obligation status' } }
+    }
+    const update: Record<string, unknown> = { updated_at: new Date().toISOString() }
+    if (typeof body.status === 'string') update.status = body.status
+    if (typeof body.amount === 'number') {
+      if (!Number.isFinite(body.amount) || body.amount <= 0) return { status: 400, body: { error: 'Amount must be positive' } }
+      update.amount = body.amount
+    }
+    if (typeof body.person_name === 'string') update.person_name = body.person_name
+    if (typeof body.relationship === 'string') update.relationship = body.relationship
+    if (typeof body.obligation_type === 'string') update.obligation_type = body.obligation_type
+    if (typeof body.due_date === 'string') update.due_date = body.due_date
+    if (typeof body.notes === 'string') update.notes = body.notes
+
+    const response = await fetch(`${ctx.url}/rest/v1/external_obligations?id=eq.${id}`, {
+      method: 'PATCH',
+      headers: { ...dbHeaders(ctx), Prefer: 'return=representation' },
+      body: JSON.stringify(update),
+    })
+    if (!response.ok) throw new Error(`Patch on external_obligations failed with status ${response.status}`)
+    const updated = (await response.json()) as Record<string, unknown>[]
+    if (updated.length === 0) return { status: 404, body: { error: 'Obligation not found' } }
+    return { status: 200, body: { obligation: updated[0] ?? null } }
+  }
+
+  // POST — create a new obligation
   const obligationType = typeof body.obligation_type === 'string' ? body.obligation_type : 'family_support'
   const personName = typeof body.person_name === 'string' ? body.person_name.trim() : ''
   const relationship = typeof body.relationship === 'string' ? body.relationship : 'family'
@@ -83,6 +118,8 @@ export async function handleExternalObligations(req: ExternalRequest): Promise<E
   if (!personName || !Number.isFinite(amount) || amount <= 0) {
     return { status: 400, body: { error: 'person_name and a positive amount are required' } }
   }
+  const allowedStatuses = new Set(['scheduled', 'paid', 'overdue', 'waived'])
+  if (!allowedStatuses.has(status)) return { status: 400, body: { error: 'Invalid obligation status' } }
 
   const payload = {
     household_id: householdId,
@@ -96,38 +133,14 @@ export async function handleExternalObligations(req: ExternalRequest): Promise<E
     notes,
   }
 
-  if (req.method === 'POST') {
-    const response = await fetch(`${ctx.url}/rest/v1/external_obligations`, {
-      method: 'POST',
-      headers: { ...dbHeaders(ctx), Prefer: 'return=minimal' },
-      body: JSON.stringify(payload),
-    })
-    if (!response.ok) throw new Error(`Insert into external_obligations failed with status ${response.status}`)
-    const created = await fetch(`${ctx.url}/rest/v1/external_obligations?select=*&limit=1`, { headers: dbHeaders(ctx) })
-    const data = (await created.json()) as Record<string, unknown>[]
-    return { status: 201, body: { obligation: data[0] ?? null } }
-  }
-
-  // PATCH — update status (or full record)
-  const id = typeof body.id === 'string' ? body.id : null
-  if (!id) return { status: 400, body: { error: 'id is required' } }
-  const update: Record<string, unknown> = {}
-  if (typeof body.status === 'string') update.status = body.status
-  if (typeof body.amount === 'number') update.amount = body.amount
-  if (typeof body.person_name === 'string') update.person_name = body.person_name
-  if (typeof body.relationship === 'string') update.relationship = body.relationship
-  if (typeof body.obligation_type === 'string') update.obligation_type = body.obligation_type
-  if (typeof body.due_date === 'string') update.due_date = body.due_date
-  if (typeof body.notes === 'string') update.notes = body.notes
-
-  const response = await fetch(`${ctx.url}/rest/v1/external_obligations?id=eq.${id}`, {
-    method: 'PATCH',
+  const response = await fetch(`${ctx.url}/rest/v1/external_obligations`, {
+    method: 'POST',
     headers: { ...dbHeaders(ctx), Prefer: 'return=representation' },
-    body: JSON.stringify(update),
+    body: JSON.stringify(payload),
   })
-  const updated = (await response.json()) as Record<string, unknown>[]
-  if (!response.ok) throw new Error(`Patch on external_obligations failed with status ${response.status}`)
-  return { status: 200, body: { obligation: updated[0] ?? null } }
+  if (!response.ok) throw new Error(`Insert into external_obligations failed with status ${response.status}`)
+  const data = (await response.json()) as Record<string, unknown>[]
+  return { status: 201, body: { obligation: data[0] ?? null } }
 }
 
 interface VercelRequest {
