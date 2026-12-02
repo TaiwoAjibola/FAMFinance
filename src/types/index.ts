@@ -263,6 +263,18 @@ export interface WhatsappPendingPrompt {
   updated_at: string
 }
 
+export interface ObligationPayment {
+  id: string
+  obligation_id: string
+  household_id: string
+  amount: number
+  date: string
+  account_id?: string | null
+  notes?: string | null
+  transaction_id?: string | null
+  created_at: string
+}
+
 export interface DebtRepayment {
   id: string
   debt_id: string

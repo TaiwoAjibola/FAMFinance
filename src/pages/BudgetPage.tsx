@@ -7,10 +7,10 @@ import { formatCurrency, getCurrentMonth, getMonthLabel, previousMonth, nextMont
 import { SUGGESTED_EXPENSE_CATEGORIES, SUGGESTED_INCOME_CATEGORIES } from '@/lib/categories'
 import { Layout } from '@/components/layout/Layout'
 import { Table, Th, Td } from '@/components/Table'
-import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Repeat, Tag, Settings, Wallet, History, Users, Check, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Repeat, Tag, Settings, Wallet, History, Users, X } from 'lucide-react'
 import { IconButton } from '@/components/ui/IconButton'
 import { Modal } from '@/components/ui/Modal'
-import type { Category, BudgetItem, MonthlyBudget, Account, BudgetPayment, ExternalObligation } from '@/types'
+import type { Category, BudgetItem, MonthlyBudget, Account, BudgetPayment, ExternalObligation, ObligationPayment } from '@/types'
 
 export function BudgetPage() {
   const { user } = useAuth()
@@ -59,6 +59,10 @@ export function BudgetPage() {
   const [showObligations, setShowObligations] = useState(false)
   const [obligationForm, setObligationForm] = useState({ person_name: '', relationship: 'family', obligation_type: 'family_support', amount: '', due_date: '', notes: '' })
   const [savingObligation, setSavingObligation] = useState(false)
+  const [payingObligation, setPayingObligation] = useState<string | null>(null)
+  const [obligationPayForm, setObligationPayForm] = useState({ amount: '', date: new Date().toISOString().split('T')[0], account_id: '', notes: '' })
+  const [payingObligationSaving, setPayingObligationSaving] = useState(false)
+  const [obligationPayments, setObligationPayments] = useState<Record<string, ObligationPayment[]>>({})
 
   useEffect(() => {
     if (!household) return
@@ -169,14 +173,31 @@ export function BudgetPage() {
     }
     setMonthOverview(overview)
 
+    await fetchObligationData()
+
+    setLoading(false)
+  }
+
+  const fetchObligationData = async () => {
+    if (!household) return
     const { data: obligations } = await supabase
       .from('external_obligations')
       .select('*')
       .eq('household_id', household.id)
       .order('created_at', { ascending: false })
-    setExternalObligations(obligations || [])
+    setExternalObligations((obligations as ExternalObligation[]) || [])
 
-    setLoading(false)
+    const { data: obligationPaymentRows } = await supabase
+      .from('obligation_payments')
+      .select('*')
+      .eq('household_id', household.id)
+      .order('date', { ascending: false })
+    const groupedObligationPayments: Record<string, ObligationPayment[]> = {}
+    for (const payment of (obligationPaymentRows as ObligationPayment[]) || []) {
+      if (!groupedObligationPayments[payment.obligation_id]) groupedObligationPayments[payment.obligation_id] = []
+      groupedObligationPayments[payment.obligation_id].push(payment)
+    }
+    setObligationPayments(groupedObligationPayments)
   }
 
   const copyRecurringItems = async (householdId: string, newBudgetId: string) => {
@@ -275,16 +296,6 @@ export function BudgetPage() {
 
   // --- External obligations (Bet 2: external ecosystem management) ---
 
-  const fetchExternalObligations = async () => {
-    if (!household) return
-    const { data } = await supabase
-      .from('external_obligations')
-      .select('*')
-      .eq('household_id', household.id)
-      .order('created_at', { ascending: false })
-    setExternalObligations((data as ExternalObligation[]) || [])
-  }
-
   const handleSaveObligation = async () => {
     if (!household) return
     const amount = parseInt(obligationForm.amount) || 0
@@ -304,7 +315,7 @@ export function BudgetPage() {
     if (!error) {
       setShowObligations(false)
       setObligationForm({ person_name: '', relationship: 'family', obligation_type: 'family_support', amount: '', due_date: '', notes: '' })
-      await fetchExternalObligations()
+      await fetchObligationData()
     }
     setSavingObligation(false)
   }
@@ -314,13 +325,75 @@ export function BudgetPage() {
       .from('external_obligations')
       .update({ status, updated_at: new Date().toISOString() })
       .eq('id', id)
-    if (!error) await fetchExternalObligations()
+    if (!error) await fetchObligationData()
   }
 
   const handleDeleteObligation = async (id: string) => {
     if (!confirm('Delete this external obligation?')) return
     const { error } = await supabase.from('external_obligations').delete().eq('id', id)
-    if (!error) await fetchExternalObligations()
+    if (!error) await fetchObligationData()
+  }
+
+  const handlePayObligation = async (obligation: ExternalObligation) => {
+    if (!user || !household || !obligationPayForm.amount || !obligationPayForm.account_id) return
+    const amount = parseInt(obligationPayForm.amount) || 0
+    if (amount <= 0) return
+    setPayingObligationSaving(true)
+
+    const { data: txn, error: txnErr } = await supabase
+      .from('transactions')
+      .insert({
+        household_id: household.id,
+        account_id: obligationPayForm.account_id,
+        category_id: null,
+        type: 'expense',
+        amount,
+        description: `${obligation.person_name} — ${obligation.obligation_type} (external obligation)`,
+        date: obligationPayForm.date,
+        notes: obligationPayForm.notes || null,
+        created_by: user.id,
+      })
+      .select()
+      .single()
+
+    if (txnErr) {
+      alert('Error creating transaction: ' + txnErr.message)
+      setPayingObligationSaving(false)
+      return
+    }
+
+    const { data: freshAccount } = await supabase
+      .from('accounts')
+      .select('balance')
+      .eq('id', obligationPayForm.account_id)
+      .single()
+
+    if (freshAccount) {
+      await supabase
+        .from('accounts')
+        .update({ balance: freshAccount.balance - amount })
+        .eq('id', obligationPayForm.account_id)
+    }
+
+    await supabase.from('obligation_payments').insert({
+      obligation_id: obligation.id,
+      household_id: household.id,
+      amount,
+      date: obligationPayForm.date,
+      account_id: obligationPayForm.account_id,
+      notes: obligationPayForm.notes || null,
+      transaction_id: txn?.id || null,
+    })
+
+    await supabase
+      .from('external_obligations')
+      .update({ status: 'paid', updated_at: new Date().toISOString() })
+      .eq('id', obligation.id)
+
+    setPayingObligation(null)
+    setObligationPayForm({ amount: '', date: new Date().toISOString().split('T')[0], account_id: '', notes: '' })
+    await fetchObligationData()
+    setPayingObligationSaving(false)
   }
 
   // --- Budget item CRUD ---
@@ -1113,11 +1186,16 @@ export function BudgetPage() {
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium text-text">{formatCurrency(o.amount)}</span>
                         {o.due_date ? <span className="text-xs text-text-muted">due {o.due_date}</span> : null}
+                        {(obligationPayments[o.id]?.length || 0) > 0 ? (
+                          <span className="text-xs text-text-muted">
+                            {obligationPayments[o.id].length} payment{obligationPayments[o.id].length !== 1 ? 's' : ''}
+                          </span>
+                        ) : null}
                         <span className={`badge ${o.status === 'paid' ? 'badge-success' : o.status === 'waived' ? 'badge-neutral' : o.status === 'overdue' ? 'badge-danger' : 'badge-warning'}`}>{o.status}</span>
                       </div>
                       <div className="flex items-center gap-1">
                         {o.status !== 'paid' && (
-                          <IconButton icon={Check} label="Mark obligation as paid" onClick={() => handleUpdateObligationStatus(o.id, 'paid')} />
+                          <IconButton icon={Wallet} label="Pay obligation" onClick={() => { setPayingObligation(o.id); setObligationPayForm({ amount: String(o.amount), date: new Date().toISOString().split('T')[0], account_id: '', notes: '' }) }} />
                         )}
                         {o.status !== 'waived' && (
                           <IconButton icon={X} label="Mark obligation as waived" onClick={() => handleUpdateObligationStatus(o.id, 'waived')} />
@@ -1129,6 +1207,52 @@ export function BudgetPage() {
                 </div>
               )}
             </div>
+
+            {/* Pay obligation modal */}
+            <Modal
+              open={!!payingObligation}
+              title={`Pay obligation${externalObligations.find((o) => o.id === payingObligation) ? ` — ${externalObligations.find((o) => o.id === payingObligation)?.person_name}` : ''}`}
+              description="This records a real expense and deducts from the chosen account. The obligation is marked paid when you confirm."
+              onClose={() => setPayingObligation(null)}
+              size="lg"
+              footer={
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  <button onClick={() => setPayingObligation(null)} className="btn-secondary">Cancel</button>
+                  <button
+                    onClick={() => {
+                      const obligation = externalObligations.find((o) => o.id === payingObligation)
+                      if (obligation) void handlePayObligation(obligation)
+                    }}
+                    disabled={payingObligationSaving || !obligationPayForm.amount || !obligationPayForm.account_id}
+                    className="btn-primary"
+                  >
+                    {payingObligationSaving ? 'Saving...' : 'Pay & mark paid'}
+                  </button>
+                </div>
+              }
+            >
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="ob-pay-amount" className="label">Amount (₦)</label>
+                  <input id="ob-pay-amount" type="number" value={obligationPayForm.amount} onChange={(e) => setObligationPayForm({ ...obligationPayForm, amount: e.target.value })} className="input-field" placeholder="0" autoFocus />
+                </div>
+                <div>
+                  <label htmlFor="ob-pay-date" className="label">Date</label>
+                  <input id="ob-pay-date" type="date" value={obligationPayForm.date} onChange={(e) => setObligationPayForm({ ...obligationPayForm, date: e.target.value })} className="input-field" />
+                </div>
+                <div>
+                  <label htmlFor="ob-pay-account" className="label">Pay from account</label>
+                  <select id="ob-pay-account" value={obligationPayForm.account_id} onChange={(e) => setObligationPayForm({ ...obligationPayForm, account_id: e.target.value })} className="input-field">
+                    <option value="">Select account</option>
+                    {accounts.map((a) => (<option key={a.id} value={a.id}>{a.name} ({formatCurrency(a.balance)})</option>))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="ob-pay-notes" className="label">Notes (optional)</label>
+                  <input id="ob-pay-notes" type="text" value={obligationPayForm.notes} onChange={(e) => setObligationPayForm({ ...obligationPayForm, notes: e.target.value })} className="input-field" placeholder="e.g. Jan support" />
+                </div>
+              </div>
+            </Modal>
           </>
         )}
       </div>
