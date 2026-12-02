@@ -251,6 +251,18 @@ export interface ExternalObligation {
   updated_at: string
 }
 
+export type WhatsappPendingPromptStatus = 'awaiting_reply' | 'approved' | 'dismissed' | 'expired'
+
+export interface WhatsappPendingPrompt {
+  id: string
+  household_id: string
+  sender_phone: string
+  capture_id: string
+  status: WhatsappPendingPromptStatus
+  created_at: string
+  updated_at: string
+}
+
 export interface DebtRepayment {
   id: string
   debt_id: string

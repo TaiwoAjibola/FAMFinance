@@ -5,14 +5,13 @@
  * household assistant, strategic priority: build first because it fixes retention
  * and costs least).
  *
- * Inbound WhatsApp messages (text / image captions / voice) are converted into
- * expense captures in the household inbox (review-first). Nothing is committed
- * to the ledger here; the user confirms via the normal inbox flow.
+ * Inbound WhatsApp messages (text / image captions / forwarded alerts) are
+ * converted into expense captures in the household inbox (review-first). Each
+ * capture opens a pending approval prompt; the user confirms via reply ("ok"),
+ * which moves the capture into the ready state for the in-app commit flow.
  *
- * Env:
- * - SUPABASE_URL / SUPABASE_ANON_KEY / GROQ_API_KEY / GROQ_MODEL  (as in parse-expenses)
- * - WHATSAPP_HOUSEHOLD_ID  (household the bot serves; configured per deployment)
- * - WHATSAPP_VERIFY_TOKEN  (for webhook verification)
+ * Nothing is committed to the ledger here; the user confirms via the normal
+ * inbox flow.
  */
 
 export interface WhatsappEnv {
@@ -22,6 +21,8 @@ export interface WhatsappEnv {
   GROQ_MODEL?: string
   WHATSAPP_HOUSEHOLD_ID?: string
   WHATSAPP_VERIFY_TOKEN?: string
+  WHATSAPP_PHONE_NUMBER_ID?: string
+  WHATSAPP_ACCESS_TOKEN?: string
 }
 
 export interface WhatsappRequest {
@@ -40,13 +41,6 @@ interface DbContext { url: string; anonKey: string; token: string }
 
 function dbHeaders(ctx: DbContext): Record<string, string> {
   return { apikey: ctx.anonKey, Authorization: `Bearer ${ctx.token}`, Accept: 'application/json' }
-}
-
-async function authUserId(ctx: DbContext): Promise<string | null> {
-  const response = await fetch(`${ctx.url}/auth/v1/user`, { headers: dbHeaders(ctx) })
-  if (!response.ok) return null
-  const user = (await response.json()) as { id?: string }
-  return user.id ?? null
 }
 
 async function select<T = Record<string, unknown>>(ctx: DbContext, table: string, params: Record<string, string>): Promise<T[]> {
@@ -106,10 +100,10 @@ Respond with JSON exactly:
 async function insertCapture(
   ctx: DbContext,
   capture: { household_id: string; description: string; amount: number; currency?: string; date?: string; notes?: string; source?: string; status?: string },
-): Promise<void> {
-  const response = await fetch(`${ctx.url}/rest/v1/expense_captures`, {
+): Promise<string> {
+  const response = await fetch(`${ctx.url}/rest/v1/expense_captures?select=id`, {
     method: 'POST',
-    headers: { ...dbHeaders(ctx), Prefer: 'return=minimal' },
+    headers: { ...dbHeaders(ctx), Prefer: 'return=representation' },
     body: JSON.stringify({
       household_id: capture.household_id,
       amount: capture.amount,
@@ -123,6 +117,86 @@ async function insertCapture(
     }),
   })
   if (!response.ok) throw new Error(`Insert into expense_captures failed with status ${response.status}`)
+  const created = (await response.json()) as Array<{ id?: string }>
+  const id = created?.[0]?.id
+  if (!id) throw new Error('Insert into expense_captures did not return an id')
+  return id
+}
+
+async function insertPendingPrompt(
+  ctx: DbContext,
+  prompt: { household_id: string; sender_phone: string; capture_id: string },
+): Promise<void> {
+  const response = await fetch(`${ctx.url}/rest/v1/whatsapp_pending_prompts?select=id`, {
+    method: 'POST',
+    headers: { ...dbHeaders(ctx), Prefer: 'return=representation' },
+    body: JSON.stringify({
+      household_id: prompt.household_id,
+      sender_phone: prompt.sender_phone,
+      capture_id: prompt.capture_id,
+      status: 'awaiting_reply',
+    }),
+  })
+  if (!response.ok) throw new Error(`Insert into whatsapp_pending_prompts failed with status ${response.status}`)
+}
+
+async function resolvePendingApproval(
+  ctx: DbContext,
+  householdId: string,
+): Promise<{ captureId: string | null; outcome: 'approved' | 'no_pending' | 'conflict'; error: string | null }> {
+  const prompts = await select<{ id: string; capture_id: string; status: string }>(ctx, 'whatsapp_pending_prompts', {
+    household_id: `eq.${householdId}`,
+    status: 'awaiting_reply',
+    order: 'created_at.desc',
+    limit: '1',
+  })
+  const prompt = prompts?.[0]
+  if (!prompt) return { captureId: null, outcome: 'no_pending', error: null }
+
+  const patchResponse = await fetch(`${ctx.url}/rest/v1/expense_captures?id=eq.${prompt.capture_id}&status=eq.needs_review`, {
+    method: 'PATCH',
+    headers: { ...dbHeaders(ctx), Prefer: 'return=representation' },
+    body: JSON.stringify({ status: 'ready', updated_at: new Date().toISOString() }),
+  })
+  const updated = (await patchResponse.json()) as Array<{ id?: string; status?: string }>
+  const updatedCapture = updated?.[0]
+
+  const promptResponse = await fetch(`${ctx.url}/rest/v1/whatsapp_pending_prompts?id=eq.${prompt.id}`, {
+    method: 'PATCH',
+    headers: { ...dbHeaders(ctx), Prefer: 'return=representation' },
+    body: JSON.stringify({ status: 'approved', updated_at: new Date().toISOString() }),
+  })
+  await promptResponse.json().catch(() => null)
+
+  if (patchResponse.status !== 200 || !updatedCapture || updatedCapture.status !== 'ready') {
+    return { captureId: prompt.capture_id, outcome: 'conflict', error: 'Capture was not in needs_review state for approval.' }
+  }
+  return { captureId: prompt.capture_id, outcome: 'approved', error: null }
+}
+
+async function sendWhatsAppMessage(env: WhatsappEnv, to: string, body: string): Promise<boolean> {
+  const phoneNumberId = env.WHATSAPP_PHONE_NUMBER_ID
+  const token = env.WHATSAPP_ACCESS_TOKEN
+  if (!phoneNumberId || !token || !to) return false
+  const response = await fetch(`https://graph.facebook.com/v18.0/${phoneNumberId}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      to,
+      type: 'text',
+      text: { body },
+    }),
+  })
+  return response.ok
+}
+
+const APPROVAL_KEYWORDS = new Set(['ok', 'okay', 'yes', 'yeah', 'yep', 'yup', 'confirm', 'confirmed', 'approve', 'approved', 'done', 'save', 'go', 'got', 'great', 'sure', 'perfect', 'yesplease'])
+
+function isApprovalReply(text: string): boolean {
+  const normalized = text.trim().toLowerCase().replace(/[.!?,]+$/g, '').trim()
+  if (!normalized) return false
+  return APPROVAL_KEYWORDS.has(normalized.replace(/\s+/g, ''))
 }
 
 export async function handleWhatsappWebhook(req: WhatsappRequest): Promise<WhatsappResponse> {
@@ -130,27 +204,36 @@ export async function handleWhatsappWebhook(req: WhatsappRequest): Promise<Whats
 
   const body = (req.body as Record<string, unknown> | null) ?? {}
   const entries = Array.isArray(body.entry) ? (body.entry as unknown[][]) : []
-  const messages: Array<Record<string, unknown>> = []
+  const messages: Array<{ message: Record<string, unknown>; senderPhone: string; isForwarded: boolean }> = []
 
   for (const entry of entries) {
     const changes = Array.isArray((entry as unknown[])[1]) ? ((entry as unknown[])[1] as Record<string, unknown>[]) : []
     for (const change of changes) {
       const value = (change as Record<string, unknown>)?.value as Record<string, unknown> | undefined
       const msgs = Array.isArray(value?.messages) ? (value?.messages as Record<string, unknown>[]) : []
-      for (const m of msgs) messages.push(m)
+      for (const m of msgs) {
+        let senderPhone = ''
+        let isForwarded = false
+        const contacts = Array.isArray(value?.contacts) ? (value?.contacts as Record<string, unknown>[]) : []
+        const contact = contacts[0] as { profile?: { name?: string }; wa_id?: string } | undefined
+        senderPhone = (contact?.wa_id as string) || (m?.from as string) || ''
+        isForwarded = !!(m as Record<string, unknown>)?.context
+        messages.push({ message: m, senderPhone, isForwarded })
+      }
     }
   }
 
   const processed: string[] = []
+  const confirmations: string[] = []
 
-  for (const message of messages) {
-    const msgType = typeof message?.type === 'string' ? message.type : ''
+  for (const { message: m, senderPhone, isForwarded } of messages) {
+    const msgType = typeof m?.type === 'string' ? m.type : ''
     let transcript = ''
     if (msgType === 'text') {
-      const text = (message?.text as Record<string, unknown> | undefined)?.extendedText?.text
+      const text = (m?.text as Record<string, unknown> | undefined)?.extendedText?.text
       if (typeof text === 'string') transcript = text.trim()
     } else if (msgType === 'image') {
-      const caption = (message?.image as Record<string, unknown> | undefined)?.caption
+      const caption = (m?.image as Record<string, unknown> | undefined)?.caption
       if (typeof caption === 'string') transcript = caption.trim()
     }
 
@@ -161,10 +244,24 @@ export async function handleWhatsappWebhook(req: WhatsappRequest): Promise<Whats
     if (!url || !anonKey) return { status: 500, body: { error: 'Server is missing Supabase configuration' } }
 
     const ctx: DbContext = { url, anonKey, token: req.authorization?.startsWith('Bearer ') ? req.authorization.slice(7).trim() : '' }
+
+    const trimmed = transcript.trim()
+    const lower = trimmed.toLowerCase()
+    const isForward = isForwarded && (lower.includes('debit') || lower.includes('credit') || lower.includes('payment') || lower.includes('spent') || lower.includes('charged') || lower.includes('fee'))
+
+    // Approval replies (e.g. the user's "ok") resolve the pending prompt.
+    if (isApprovalReply(trimmed) && !isForward) {
+      const householdId = req.env.WHATSAPP_HOUSEHOLD_ID
+      if (!householdId) continue
+      const result = await resolvePendingApproval(ctx, householdId)
+      processed.push(result.outcome === 'approved' ? `approved:${result.captureId}` : `approval:${result.outcome}`)
+      continue
+    }
+
     const apiKey = req.env.GROQ_API_KEY
     if (!apiKey) return { status: 503, body: { error: 'AI parsing is not configured. Add GROQ_API_KEY on the server.' } }
 
-    const userPrompt = `Default currency: NGN\nTranscript: ${transcript}`
+    const userPrompt = `Default currency: NGN\nTranscript: ${trimmed}`
     const raw = await callGroq(apiKey, [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: userPrompt },
@@ -174,16 +271,14 @@ export async function handleWhatsappWebhook(req: WhatsappRequest): Promise<Whats
     const candidates = Array.isArray(parsed.candidates) ? parsed.candidates.slice(0, 20) : []
 
     const householdId = req.env.WHATSAPP_HOUSEHOLD_ID
-    if (!householdId) {
-      return { status: 200, body: { received: messages.length, created: 0, note: 'WHATSAPP_HOUSEHOLD_ID not configured; skipped capture creation' } }
-    }
+    if (!householdId) continue
 
     for (const c of candidates) {
       const obj = (c ?? {}) as Record<string, unknown>
       const amount = typeof obj.amount === 'number' && Number.isFinite(obj.amount) ? obj.amount : null
       if (!amount) continue
       const description = typeof obj.description === 'string' ? obj.description.slice(0, 140) : 'WhatsApp expense'
-      await insertCapture(ctx, {
+      const captureId = await insertCapture(ctx, {
         household_id: householdId,
         description,
         amount,
@@ -192,11 +287,15 @@ export async function handleWhatsappWebhook(req: WhatsappRequest): Promise<Whats
         source: 'voice',
         status: 'needs_review',
       })
+      await insertPendingPrompt(ctx, { household_id: householdId, sender_phone: senderPhone, capture_id: captureId })
+      const confirmation = `Got it — recorded ${amount} ${typeof obj.currency === 'string' ? obj.currency.toUpperCase().slice(0, 3) : 'NGN'}. Reply OK to confirm, or tell me what to change.`
+      await sendWhatsAppMessage(req.env, senderPhone, confirmation)
       processed.push(description)
+      confirmations.push(confirmation)
     }
   }
 
-  return { status: 200, body: { received: messages.length, created: processed.length, createdItems: processed } }
+  return { status: 200, body: { received: messages.length, created: processed.length, createdItems: processed, confirmations } }
 }
 
 interface VercelRequest {
@@ -205,6 +304,7 @@ interface VercelRequest {
   query?: Record<string, string | string[] | undefined>
   body?: unknown
 }
+
 interface VercelResponse {
   status(code: number): VercelResponse
   json(body: unknown): void
@@ -236,6 +336,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       GROQ_MODEL: process.env.GROQ_MODEL,
       WHATSAPP_HOUSEHOLD_ID: process.env.WHATSAPP_HOUSEHOLD_ID,
       WHATSAPP_VERIFY_TOKEN: process.env.WHATSAPP_VERIFY_TOKEN,
+      WHATSAPP_PHONE_NUMBER_ID: process.env.WHATSAPP_PHONE_NUMBER_ID,
+      WHATSAPP_ACCESS_TOKEN: process.env.WHATSAPP_ACCESS_TOKEN,
     },
   })
   res.status(result.status).json(result.body)
