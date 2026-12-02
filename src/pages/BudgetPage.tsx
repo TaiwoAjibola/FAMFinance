@@ -4,13 +4,14 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
 import { formatCurrency, getCurrentMonth, getMonthLabel, previousMonth, nextMonth } from '@/lib/utils'
+import { reverseTransaction } from '@/lib/transactions'
 import { SUGGESTED_EXPENSE_CATEGORIES, SUGGESTED_INCOME_CATEGORIES } from '@/lib/categories'
 import { Layout } from '@/components/layout/Layout'
 import { Table, Th, Td } from '@/components/Table'
 import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Repeat, Tag, Settings, Wallet, History, Users, Ban } from 'lucide-react'
 import { IconButton } from '@/components/ui/IconButton'
 import { Modal } from '@/components/ui/Modal'
-import type { Category, BudgetItem, MonthlyBudget, Account, BudgetPayment, ExternalObligation, ObligationPayment } from '@/types'
+import type { Category, BudgetItem, MonthlyBudget, Account, BudgetPayment, ExternalObligation, ObligationPayment, Transaction } from '@/types'
 
 const OBLIGATION_TYPE_LABELS: Record<string, string> = {
   family_support: 'Family support',
@@ -498,7 +499,35 @@ export function BudgetPage() {
   const handleRevertObligationPayment = async (payment: ObligationPayment, obligation: ExternalObligation) => {
     if (!confirm(`Revert this payment of ${formatCurrency(payment.amount)}? The money will be returned to the account.`)) return
 
-    if (payment.account_id) {
+    if (payment.transaction_id) {
+      // Unlink first so the FK from obligation_payments cannot block deleting
+      // the ledger transaction. Relink if the reversal fails.
+      const { error: unlinkErr } = await supabase
+        .from('obligation_payments')
+        .update({ transaction_id: null })
+        .eq('id', payment.id)
+      if (unlinkErr) {
+        alert('Could not unlink the payment from its expense: ' + unlinkErr.message)
+        return
+      }
+      const { data: txn } = await supabase
+        .from('transactions')
+        .select('*')
+        .eq('id', payment.transaction_id)
+        .single()
+      if (txn) {
+        const error = await reverseTransaction(txn as Transaction)
+        if (error) {
+          await supabase
+            .from('obligation_payments')
+            .update({ transaction_id: payment.transaction_id })
+            .eq('id', payment.id)
+          alert('Could not reverse the linked expense: ' + error)
+          return
+        }
+      }
+    } else if (payment.account_id) {
+      // Legacy payment with no transaction: refund the account directly.
       const { data: acct } = await supabase
         .from('accounts')
         .select('balance')
@@ -512,10 +541,8 @@ export function BudgetPage() {
       }
     }
 
-    if (payment.transaction_id) {
-      await supabase.from('transactions').delete().eq('id', payment.transaction_id)
-    }
-
+    // Delete the payment only after the linked expense has been reversed; the
+    // FK from obligation_payments guards against orphaning it in the ledger.
     await supabase.from('obligation_payments').delete().eq('id', payment.id)
 
     if (obligation.status === 'paid') {

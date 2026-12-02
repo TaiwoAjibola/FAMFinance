@@ -103,7 +103,7 @@ Respond with JSON exactly:
 
 async function insertCapture(
   ctx: DbContext,
-  capture: { household_id: string; description: string; amount: number; currency?: string; date?: string; notes?: string; source?: string; status?: string },
+  capture: { household_id: string; description: string; amount: number; currency?: string; date?: string; notes?: string; rawInput?: string; source?: string; status?: string },
 ): Promise<string> {
   const response = await fetch(`${ctx.url}/rest/v1/expense_captures?select=id`, {
     method: 'POST',
@@ -117,7 +117,7 @@ async function insertCapture(
       notes: capture.notes ?? null,
       source: capture.source ?? 'voice',
       status: capture.status ?? 'needs_review',
-      raw_input: capture.notes ?? null,
+      raw_input: capture.rawInput ?? capture.notes ?? null,
     }),
   })
   if (!response.ok) throw new Error(`Insert into expense_captures failed with status ${response.status}`)
@@ -289,6 +289,7 @@ async function processExpenseTranscript(
       amount,
       currency: typeof obj.currency === 'string' ? obj.currency.toUpperCase().slice(0, 3) : 'NGN',
       date: typeof obj.date === 'string' ? obj.date.slice(0, 10) : new Date().toISOString().slice(0, 10),
+      rawInput: transcript.slice(0, 4000),
       source,
       status: 'needs_review',
     })
