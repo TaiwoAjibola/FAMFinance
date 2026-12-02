@@ -5,6 +5,8 @@ import path from 'path'
 import { VitePWA } from 'vite-plugin-pwa'
 import { handleInsights } from './api/insights.ts'
 import { handleParseExpenses } from './api/parse-expenses.ts'
+import { handleWhatsappWebhook } from './api/whatsapp/webhook.ts'
+import { handleWhatsappSummary } from './api/whatsapp/summary.ts'
 import { computeAdminStats, AdminConfigError } from './dev/admin/stats.ts'
 
 /**
@@ -81,6 +83,48 @@ function parseExpensesDevApi(env: Record<string, string>): Plugin {
 }
 
 /**
+ * WhatsApp dev API, mirroring api/whatsapp/* during `npm run dev`.
+ * Uses the same handlers as the Vercel functions.
+ */
+function whatsappDevApi(env: Record<string, string>): Plugin {
+  return {
+    name: 'famfinance-whatsapp-dev-api',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/api/whatsapp', async (req, res, next) => {
+        if (req.method !== 'GET' && req.method !== 'POST') return next()
+        let raw = ''
+        for await (const chunk of req) raw += chunk
+        let body: unknown = {}
+        try {
+          body = raw ? JSON.parse(raw) : {}
+        } catch {
+          body = {}
+        }
+        const path = (req.url ?? '').split('?')[0]
+        const whatsappEnv = {
+          SUPABASE_URL: env.VITE_SUPABASE_URL,
+          SUPABASE_ANON_KEY: env.VITE_SUPABASE_ANON_KEY,
+          GROQ_API_KEY: env.GROQ_API_KEY,
+          GROQ_MODEL: env.GROQ_MODEL,
+          WHATSAPP_HOUSEHOLD_ID: env.WHATSAPP_HOUSEHOLD_ID,
+          WHATSAPP_VERIFY_TOKEN: env.WHATSAPP_VERIFY_TOKEN,
+          WHATSAPP_PHONE_NUMBER_ID: env.WHATSAPP_PHONE_NUMBER_ID,
+          WHATSAPP_ACCESS_TOKEN: env.WHATSAPP_ACCESS_TOKEN,
+          WHATSAPP_RECIPIENT_PHONE: env.WHATSAPP_RECIPIENT_PHONE,
+        }
+        const result = path === '/summary'
+          ? await handleWhatsappSummary({ method: req.method, authorization: req.headers.authorization, body, env: whatsappEnv })
+          : await handleWhatsappWebhook({ method: req.method, authorization: req.headers.authorization, body, env: whatsappEnv })
+        res.statusCode = result.status
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify(result.body))
+      })
+    },
+  }
+}
+
+/**
  * Admin statistics, served ONLY by the local dev server and ONLY to requests that
  * come from this machine. Not present in the production build or on Vercel.
  */
@@ -129,6 +173,7 @@ export default defineConfig(({ mode }) => {
     tailwindcss(),
     insightsDevApi(env),
     parseExpensesDevApi(env),
+    whatsappDevApi(env),
     adminDevApi(env),
     VitePWA({
       registerType: 'autoUpdate',

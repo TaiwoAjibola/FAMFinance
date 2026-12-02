@@ -5,10 +5,11 @@
  * household assistant, strategic priority: build first because it fixes retention
  * and costs least).
  *
- * Inbound WhatsApp messages (text / image captions / forwarded alerts) are
- * converted into expense captures in the household inbox (review-first). Each
- * capture opens a pending approval prompt; the user confirms via reply ("ok"),
- * which moves the capture into the ready state for the in-app commit flow.
+ * Inbound WhatsApp messages (text / image captions / voice notes / forwarded
+ * alerts) are converted into expense captures in the household inbox
+ * (review-first). Each capture opens a pending approval prompt; the user
+ * confirms via reply ("ok"), which moves the capture into the ready state for
+ * the in-app commit flow.
  *
  * Nothing is committed to the ledger here; the user confirms via the normal
  * inbox flow.
@@ -199,6 +200,81 @@ function isApprovalReply(text: string): boolean {
   return APPROVAL_KEYWORDS.has(normalized.replace(/\s+/g, ''))
 }
 
+async function downloadWhatsAppAudio(env: WhatsappEnv, mediaId: string): Promise<Blob> {
+  const token = env.WHATSAPP_ACCESS_TOKEN ?? ''
+  const metaResponse = await fetch(`https://graph.facebook.com/v18.0/${mediaId}?phone_number_id=${env.WHATSAPP_PHONE_NUMBER_ID ?? ''}`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+  })
+  if (!metaResponse.ok) throw new Error(`WhatsApp media resolve failed with status ${metaResponse.status}`)
+  const meta = (await metaResponse.json()) as { url?: string; mime_type?: string }
+  const mediaResponse = await fetch(meta.url ?? '', { headers: { Authorization: `Bearer ${token}` } })
+  if (!mediaResponse.ok) throw new Error(`WhatsApp media download failed with status ${mediaResponse.status}`)
+  const buffer = await mediaResponse.arrayBuffer()
+  return new Blob([buffer], { type: meta.mime_type || 'audio/ogg' })
+}
+
+async function transcribeAudioWithGroq(env: WhatsappEnv, audio: Blob): Promise<string> {
+  const apiKey = env.GROQ_API_KEY ?? ''
+  const formData = new FormData()
+  formData.append('file', audio, 'audio.ogg')
+  formData.append('model', 'whisper-large')
+  const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}` },
+    body: formData,
+  })
+  if (!response.ok) throw new Error(`Groq transcription failed with status ${response.status}`)
+  const json = (await response.json()) as { text?: string }
+  return json.text ?? ''
+}
+
+/**
+ * Runs the Groq expense-extraction pipeline over a transcript and, if
+ * candidates exist, writes captures into the household inbox + opens approval
+ * prompts + sends the confirmation reply.
+ */
+async function processExpenseTranscript(
+  req: WhatsappRequest,
+  ctx: DbContext,
+  transcript: string,
+  senderPhone: string,
+): Promise<string[]> {
+  const apiKey = req.env.GROQ_API_KEY
+  const householdId = req.env.WHATSAPP_HOUSEHOLD_ID
+  if (!apiKey || !householdId) return []
+
+  const userPrompt = `Default currency: NGN\nTranscript: ${transcript}`
+  const raw = await callGroq(apiKey, [
+    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'user', content: userPrompt },
+  ], req.env.GROQ_MODEL)
+  let parsed: { candidates?: unknown; unparsedText?: unknown }
+  try { parsed = JSON.parse(raw) } catch { parsed = { candidates: [] } }
+  const candidates = Array.isArray(parsed.candidates) ? parsed.candidates.slice(0, 20) : []
+
+  const created: string[] = []
+  for (const c of candidates) {
+    const obj = (c ?? {}) as Record<string, unknown>
+    const amount = typeof obj.amount === 'number' && Number.isFinite(obj.amount) ? obj.amount : null
+    if (!amount) continue
+    const description = typeof obj.description === 'string' ? obj.description.slice(0, 140) : 'WhatsApp expense'
+    const captureId = await insertCapture(ctx, {
+      household_id: householdId,
+      description,
+      amount,
+      currency: typeof obj.currency === 'string' ? obj.currency.toUpperCase().slice(0, 3) : 'NGN',
+      date: typeof obj.date === 'string' ? obj.date.slice(0, 10) : new Date().toISOString().slice(0, 10),
+      source: 'voice',
+      status: 'needs_review',
+    })
+    await insertPendingPrompt(ctx, { household_id: householdId, sender_phone: senderPhone, capture_id: captureId })
+    const confirmation = `Got it — recorded ${amount} ${typeof obj.currency === 'string' ? obj.currency.toUpperCase().slice(0, 3) : 'NGN'}. Reply OK to confirm, or tell me what to change.`
+    await sendWhatsAppMessage(req.env, senderPhone, confirmation)
+    created.push(description)
+  }
+  return created
+}
+
 export async function handleWhatsappWebhook(req: WhatsappRequest): Promise<WhatsappResponse> {
   if (req.method !== 'POST') return { status: 405, body: { error: 'Method not allowed' } }
 
@@ -225,25 +301,40 @@ export async function handleWhatsappWebhook(req: WhatsappRequest): Promise<Whats
 
   const processed: string[] = []
   const confirmations: string[] = []
+  const createdItems: string[] = []
+
+  const url = req.env.SUPABASE_URL
+  const anonKey = req.env.SUPABASE_ANON_KEY
+  const ctx: DbContext | null = url && anonKey
+    ? { url, anonKey, token: req.authorization?.startsWith('Bearer ') ? req.authorization.slice(7).trim() : '' }
+    : null
+  if (!ctx) return { status: 500, body: { error: 'Server is missing Supabase configuration' } }
 
   for (const { message: m, senderPhone, isForwarded } of messages) {
     const msgType = typeof m?.type === 'string' ? m.type : ''
     let transcript = ''
+
     if (msgType === 'text') {
-      const text = (m?.text as Record<string, unknown> | undefined)?.extendedText?.text
+      const text = ((m?.text as Record<string, unknown> | undefined)?.extendedText as { text?: unknown } | undefined)?.text
       if (typeof text === 'string') transcript = text.trim()
     } else if (msgType === 'image') {
       const caption = (m?.image as Record<string, unknown> | undefined)?.caption
       if (typeof caption === 'string') transcript = caption.trim()
+    } else if (msgType === 'audio') {
+      const audio = m?.audio as Record<string, unknown> | undefined
+      const mediaId = typeof audio?.id === 'string' ? audio.id : null
+      if (mediaId) {
+        try {
+          const audioBlob = await downloadWhatsAppAudio(req.env, mediaId)
+          transcript = await transcribeAudioWithGroq(req.env, audioBlob)
+        } catch (err) {
+          processed.push(`audio_error:${String(err)}`)
+          continue
+        }
+      }
     }
 
     if (!transcript) continue
-
-    const url = req.env.SUPABASE_URL
-    const anonKey = req.env.SUPABASE_ANON_KEY
-    if (!url || !anonKey) return { status: 500, body: { error: 'Server is missing Supabase configuration' } }
-
-    const ctx: DbContext = { url, anonKey, token: req.authorization?.startsWith('Bearer ') ? req.authorization.slice(7).trim() : '' }
 
     const trimmed = transcript.trim()
     const lower = trimmed.toLowerCase()
@@ -258,44 +349,14 @@ export async function handleWhatsappWebhook(req: WhatsappRequest): Promise<Whats
       continue
     }
 
-    const apiKey = req.env.GROQ_API_KEY
-    if (!apiKey) return { status: 503, body: { error: 'AI parsing is not configured. Add GROQ_API_KEY on the server.' } }
-
-    const userPrompt = `Default currency: NGN\nTranscript: ${trimmed}`
-    const raw = await callGroq(apiKey, [
-      { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: userPrompt },
-    ], req.env.GROQ_MODEL)
-    let parsed: { candidates?: unknown; unparsedText?: unknown }
-    try { parsed = JSON.parse(raw) } catch { parsed = { candidates: [] } }
-    const candidates = Array.isArray(parsed.candidates) ? parsed.candidates.slice(0, 20) : []
-
-    const householdId = req.env.WHATSAPP_HOUSEHOLD_ID
-    if (!householdId) continue
-
-    for (const c of candidates) {
-      const obj = (c ?? {}) as Record<string, unknown>
-      const amount = typeof obj.amount === 'number' && Number.isFinite(obj.amount) ? obj.amount : null
-      if (!amount) continue
-      const description = typeof obj.description === 'string' ? obj.description.slice(0, 140) : 'WhatsApp expense'
-      const captureId = await insertCapture(ctx, {
-        household_id: householdId,
-        description,
-        amount,
-        currency: typeof obj.currency === 'string' ? obj.currency.toUpperCase().slice(0, 3) : 'NGN',
-        date: typeof obj.date === 'string' ? obj.date.slice(0, 10) : new Date().toISOString().slice(0, 10),
-        source: 'voice',
-        status: 'needs_review',
-      })
-      await insertPendingPrompt(ctx, { household_id: householdId, sender_phone: senderPhone, capture_id: captureId })
-      const confirmation = `Got it — recorded ${amount} ${typeof obj.currency === 'string' ? obj.currency.toUpperCase().slice(0, 3) : 'NGN'}. Reply OK to confirm, or tell me what to change.`
-      await sendWhatsAppMessage(req.env, senderPhone, confirmation)
-      processed.push(description)
-      confirmations.push(confirmation)
+    const newItems = await processExpenseTranscript(req, ctx, trimmed, senderPhone)
+    createdItems.push(...newItems)
+    for (const description of newItems) {
+      confirmations.push(`Got it — recorded expense: ${description}`)
     }
   }
 
-  return { status: 200, body: { received: messages.length, created: processed.length, createdItems: processed, confirmations } }
+  return { status: 200, body: { received: messages.length, created: processed.length, createdItems, confirmations } }
 }
 
 interface VercelRequest {

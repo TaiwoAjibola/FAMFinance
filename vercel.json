@@ -1,5 +1,11 @@
 {
   "rewrites": [
     { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ],
+  "crons": [
+    {
+      "path": "/api/whatsapp/summary",
+      "schedule": "0 9 * * 0"
+    }
   ]
 }
