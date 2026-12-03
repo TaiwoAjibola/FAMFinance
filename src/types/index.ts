@@ -86,6 +86,10 @@ export interface Transaction {
   status?: string
   parent_income_id?: string
   received_amount?: number
+  /** Free-text origin for extra cash, e.g. "Gift from Mum". */
+  inflow_source?: string | null
+  /** True when money came in but is not regular income. */
+  is_extra_income?: boolean
   created_by: string
   created_at: string
   updated_at: string
@@ -147,6 +151,31 @@ export interface BudgetPayment {
   transaction_id?: string
   created_at: string
   account?: Account
+}
+
+/** Top-level jobs money can be given at income setup. */
+export type AllocationKind = 'spending' | 'savings' | 'debt' | 'obligations' | 'buffer' | 'custom'
+
+export interface AllocationLine {
+  id: string
+  plan_id: string
+  household_id: string
+  name: string
+  kind: AllocationKind
+  percent: number
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+export interface AllocationPlan {
+  id: string
+  household_id: string
+  month: string
+  name: string
+  created_at: string
+  updated_at: string
+  lines?: AllocationLine[]
 }
 
 export type RepaymentFrequency = 'weekly' | 'biweekly' | 'monthly'

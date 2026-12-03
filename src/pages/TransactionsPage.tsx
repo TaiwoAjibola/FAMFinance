@@ -10,8 +10,205 @@ import { IconButton } from '@/components/ui/IconButton'
 import { Modal, ModalFormFooter } from '@/components/ui/Modal'
 import { useFinanceActions } from '@/contexts/FinanceActionsContext'
 import { CategoryPicker } from '@/components/ui/CategoryPicker'
-import { Plus, ArrowUpCircle, ArrowDownCircle, ArrowRightLeft, Pencil, Trash2, Filter, Receipt } from 'lucide-react'
+import { recordTransaction } from '@/lib/transactions'
+import { Plus, ArrowUpCircle, ArrowDownCircle, ArrowRightLeft, Pencil, Trash2, Filter, Receipt, Loader2, Check } from 'lucide-react'
 import type { Account, Category, Transaction } from '@/types'
+
+const today = () => new Date().toISOString().split('T')[0]
+
+/**
+ * Ledger-style quick entry: one line, enter, done. The full dialog stays for
+ * transfers, edits and notes, so the common case never needs a modal.
+ */
+function QuickAddRow({
+  accounts,
+  categories,
+  onSaved,
+}: {
+  accounts: Account[]
+  categories: Category[]
+  onSaved: () => Promise<void> | void
+}) {
+  const [type, setType] = useState<'expense' | 'income'>('expense')
+  const [amount, setAmount] = useState('')
+  const [description, setDescription] = useState('')
+  const [categoryId, setCategoryId] = useState('')
+  const [accountId, setAccountId] = useState(accounts[0]?.id || '')
+  const [date, setDate] = useState(today())
+  const [saving, setSaving] = useState(false)
+  const [justSaved, setJustSaved] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const { household } = useHousehold()
+  const { user } = useAuth()
+
+  const typeCategories = categories.filter((c) => c.type === type)
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    if (!household || !user) return
+
+    const value = Math.round(Number(amount))
+    const account = accountId || accounts[0]?.id
+    if (!value || value <= 0) {
+      setError('Enter an amount first.')
+      return
+    }
+    if (!description.trim()) {
+      setError('Add a short description.')
+      return
+    }
+    if (!account) {
+      setError('Add an account before recording money.')
+      return
+    }
+
+    setSaving(true)
+    const result = await recordTransaction({
+      householdId: household.id,
+      userId: user.id,
+      kind: type,
+      amount: value,
+      date,
+      accountId: account,
+      categoryId: categoryId || null,
+      description: description.trim(),
+    })
+    setSaving(false)
+
+    if (result.error) {
+      setError(result.error)
+      return
+    }
+
+    setAmount('')
+    setDescription('')
+    setCategoryId('')
+    setJustSaved(true)
+    window.setTimeout(() => setJustSaved(false), 1600)
+    await onSaved()
+  }
+
+  return (
+    <form onSubmit={submit} className="card space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-semibold text-text">Quick add</span>
+          <div className="flex rounded-lg bg-surface-alt p-0.5" role="tablist" aria-label="Quick add type">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={type === 'expense'}
+              onClick={() => { setType('expense'); setCategoryId('') }}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                type === 'expense' ? 'bg-white text-danger shadow-sm' : 'text-text-muted'
+              }`}
+            >
+              Money out
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={type === 'income'}
+              onClick={() => { setType('income'); setCategoryId('') }}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                type === 'income' ? 'bg-white text-success shadow-sm' : 'text-text-muted'
+              }`}
+            >
+              Money in
+            </button>
+          </div>
+        </div>
+        {justSaved && (
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-success">
+            <Check className="h-3.5 w-3.5" /> Saved
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-12">
+        <div className="col-span-2 sm:col-span-2">
+          <label htmlFor="quick-amount" className="sr-only">Amount</label>
+          <input
+            id="quick-amount"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="Amount"
+            className="input-field h-10 text-right tabular-nums"
+          />
+        </div>
+        <div className="col-span-2 sm:col-span-4">
+          <label htmlFor="quick-description" className="sr-only">Description</label>
+          <input
+            id="quick-description"
+            type="text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder={type === 'expense' ? 'What did you spend on?' : 'Where did it come from?'}
+            className="input-field h-10"
+          />
+        </div>
+        <div className="col-span-1 sm:col-span-2">
+          <label htmlFor="quick-category" className="sr-only">Category</label>
+          <select
+            id="quick-category"
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+            className="input-field h-10"
+          >
+            <option value="">Category</option>
+            {typeCategories.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+        </div>
+        <div className="col-span-1 sm:col-span-2">
+          <label htmlFor="quick-account" className="sr-only">Account</label>
+          <select
+            id="quick-account"
+            value={accountId || accounts[0]?.id || ''}
+            onChange={(e) => setAccountId(e.target.value)}
+            className="input-field h-10"
+          >
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>{a.name}</option>
+            ))}
+          </select>
+        </div>
+        <div className="col-span-2 sm:col-span-2">
+          <label htmlFor="quick-date" className="sr-only">Date</label>
+          <div className="flex gap-2">
+            <input
+              id="quick-date"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="input-field h-10 min-w-0 flex-1"
+            />
+            <button
+              type="submit"
+              disabled={saving}
+              className="btn-primary h-10 shrink-0 px-3"
+              aria-label="Save quick entry"
+            >
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {error && <p className="text-xs text-danger">{error}</p>}
+      <p className="text-[11px] text-text-muted">
+        Tip: press <kbd className="rounded border border-border bg-surface-alt px-1">Enter</kbd> to save.
+        Use the full form for transfers, notes or edits.
+      </p>
+    </form>
+  )
+}
 
 export function TransactionsPage() {
   const { user } = useAuth()
@@ -293,17 +490,19 @@ export function TransactionsPage() {
   return (
     <Layout>
       <div className="space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-text">Transactions</h1>
-            <p className="text-sm text-text-muted">Record income, expenses and transfers</p>
+            <h1 className="text-2xl font-bold text-text">History</h1>
+            <p className="text-sm text-text-muted">
+              Every movement in one ledger — add a line, correct a line, see what is left.
+            </p>
           </div>
           <button
-            onClick={() => { setShowForm(true); setEditingTx(null); setForm({ amount: '', description: '', account_id: '', category_id: '', date: new Date().toISOString().split('T')[0], notes: '', type: 'expense', to_account_id: '' }) }}
-            className="btn-primary"
+            onClick={() => { setShowForm(true); setEditingTx(null); setForm({ amount: '', description: '', account_id: '', category_id: '', date: today(), notes: '', type: 'expense', to_account_id: '' }) }}
+            className="btn-secondary"
           >
             <Plus className="h-4 w-4" />
-            Add transaction
+            Full form
           </button>
         </div>
 
@@ -471,6 +670,8 @@ export function TransactionsPage() {
               </div>
             </form>
         </Modal>
+
+        <QuickAddRow accounts={accounts} categories={categories} onSaved={fetchData} />
 
         {/* Filters */}
         <div className="flex flex-wrap items-center gap-2">

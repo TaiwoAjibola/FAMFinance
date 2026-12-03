@@ -18,6 +18,7 @@ import {
 import { parseExpenses } from '@/lib/parseExpensesClient'
 import { parseCsv, buildImportedRows, type ImportedStatementRow, type CsvColumnMap } from '@/lib/statementImport'
 import { RecurringExpensesCard } from '@/components/expenses/RecurringExpensesCard'
+import { EnvelopeNote } from '@/components/finance/EnvelopeNote'
 import { Layout } from '@/components/layout/Layout'
 import { Table, Th, Td, TableLoading, TableEmpty } from '@/components/Table'
 import { Modal } from '@/components/ui/Modal'
@@ -671,6 +672,15 @@ export function ExpensesPage() {
             </button>
           </div>
         </div>
+
+        {household && (
+          <EnvelopeNote
+            householdId={household.id}
+            month={getCurrentMonth()}
+            kind="spending"
+            noun="spending"
+          />
+        )}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="stat-card">

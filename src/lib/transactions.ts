@@ -17,6 +17,10 @@ export interface RecordTransactionInput {
   notes?: string | null
   /** Links the expense back to its source record (budget item, repayment…). */
   budgetItemId?: string | null
+  /** Where an extra-cash inflow came from, e.g. "Gift from Mum". */
+  inflowSource?: string | null
+  /** Marks an inflow as one-off extra cash rather than regular income. */
+  isExtraIncome?: boolean
 }
 
 export interface WriteResult {
@@ -92,22 +96,29 @@ export function validateTransaction(input: {
  * every read and write to the caller's household.
  */
 export async function recordTransaction(input: RecordTransactionInput): Promise<WriteResult> {
+  const row: Record<string, unknown> = {
+    household_id: input.householdId,
+    account_id: input.accountId,
+    to_account_id: input.kind === 'transfer' ? (input.toAccountId ?? null) : null,
+    category_id: input.kind === 'transfer' ? null : (input.categoryId ?? null),
+    type: input.kind,
+    amount: input.amount,
+    description: input.description,
+    date: input.date,
+    notes: input.notes ?? null,
+    budget_item_id: input.budgetItemId ?? null,
+    status: 'received',
+    created_by: input.userId,
+  }
+
+  // Only send the allocation columns when they carry meaning. This keeps every
+  // ordinary entry working on a database that has not run migration 021 yet.
+  if (input.inflowSource != null) row.inflow_source = input.inflowSource
+  if (input.isExtraIncome) row.is_extra_income = true
+
   const { data, error } = await supabase
     .from('transactions')
-    .insert({
-      household_id: input.householdId,
-      account_id: input.accountId,
-      to_account_id: input.kind === 'transfer' ? (input.toAccountId ?? null) : null,
-      category_id: input.kind === 'transfer' ? null : (input.categoryId ?? null),
-      type: input.kind,
-      amount: input.amount,
-      description: input.description,
-      date: input.date,
-      notes: input.notes ?? null,
-      budget_item_id: input.budgetItemId ?? null,
-      status: 'received',
-      created_by: input.userId,
-    })
+    .insert(row)
     .select('id')
     .single()
 

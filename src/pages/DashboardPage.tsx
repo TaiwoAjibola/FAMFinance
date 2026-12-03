@@ -4,6 +4,9 @@ import { supabase } from '@/lib/supabase'
 import { useHousehold } from '@/contexts/HouseholdContext'
 import { formatCurrency, getCurrentMonth, getMonthLabel, getMonthStart, getMonthEnd } from '@/lib/utils'
 import { Layout } from '@/components/layout/Layout'
+import { AllocationPlanCard } from '@/components/finance/AllocationPlanCard'
+import { loadMonthIncomeTotals } from '@/lib/allocation'
+import { Mascot } from '@/components/ui/Mascot'
 import { useFinanceActions } from '@/contexts/FinanceActionsContext'
 import {
   Wallet,
@@ -57,16 +60,9 @@ export function DashboardPage() {
     const fetchDashboard = async () => {
       setLoading(true)
 
-      const [incomeRes, expenseRes, accountRes, plannedRes, transactionRes, savingsRes, debtRes] =
+      const [incomeTotals, expenseRes, accountRes, plannedRes, transactionRes, savingsRes, debtRes] =
         await Promise.all([
-          supabase
-            .from('transactions')
-            .select('amount, type, category:categories(name)')
-            .eq('household_id', household.id)
-            .eq('type', 'income')
-            .eq('status', 'received')
-            .gte('date', getMonthStart(currentMonth))
-            .lt('date', getMonthEnd(currentMonth)),
+          loadMonthIncomeTotals(household.id, currentMonth),
           supabase
             .from('transactions')
             .select('amount, type, category:categories(name)')
@@ -106,7 +102,6 @@ export function DashboardPage() {
             .eq('status', 'active'),
         ])
 
-      const income = (incomeRes.data || []).reduce((sum, t) => sum + t.amount, 0)
       const expenses = (expenseRes.data || []).reduce((sum, t) => sum + t.amount, 0)
 
       const savings = (savingsRes.data || [])
@@ -120,8 +115,8 @@ export function DashboardPage() {
         .reduce((sum, d) => sum + (d.amount - d.amount_repaid), 0)
 
       setData({
-        totalIncome: income,
-        expectedIncome: 0,
+        totalIncome: incomeTotals.received,
+        expectedIncome: incomeTotals.expected,
         totalExpenses: expenses,
         savingsContributed: savings,
         totalDebts,
@@ -174,14 +169,17 @@ export function DashboardPage() {
     <Layout>
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-text">Dashboard</h1>
-            <p className="text-sm text-text-muted">{getMonthLabel(currentMonth)}</p>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Mascot pose="proud" size={52} decorative className="-my-2 hidden shrink-0 sm:block" />
+            <div>
+              <h1 className="text-2xl font-bold text-text">Home</h1>
+              <p className="text-sm text-text-muted">{getMonthLabel(currentMonth)}</p>
+            </div>
           </div>
           <button type="button" onClick={() => openTransaction('expense')} className="btn-primary">
             <Plus className="h-4 w-4" />
-            Add expense
+            Money out
           </button>
         </div>
 
@@ -237,6 +235,17 @@ export function DashboardPage() {
             <p className="stat-label">Total cash available</p>
           </div>
         </div>
+
+        {household && (
+          <AllocationPlanCard
+            householdId={household.id}
+            month={currentMonth}
+            receivedIncome={data.totalIncome}
+            expectedIncome={data.expectedIncome}
+            compact
+            hideWhenEmpty
+          />
+        )}
 
         {/* Balance overview */}
         <div className="card">

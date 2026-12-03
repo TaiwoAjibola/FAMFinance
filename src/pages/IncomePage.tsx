@@ -8,7 +8,22 @@ import { IconButton } from '@/components/ui/IconButton'
 import { useFinanceActions } from '@/contexts/FinanceActionsContext'
 import { CategoryPicker } from '@/components/ui/CategoryPicker'
 import { Modal, ModalFormFooter } from '@/components/ui/Modal'
-import { Plus, ArrowDownCircle, Pencil, Trash2, Check, Clock, X, Wallet, History, Ban, AlertCircle } from 'lucide-react'
+import { AllocationPlanCard } from '@/components/finance/AllocationPlanCard'
+import { recordTransaction } from '@/lib/transactions'
+import {
+  Plus,
+  ArrowDownCircle,
+  Pencil,
+  Trash2,
+  Check,
+  Clock,
+  X,
+  Wallet,
+  History,
+  Ban,
+  AlertCircle,
+  Gift,
+} from 'lucide-react'
 import type { Account, Category, Transaction } from '@/types'
 
 type IncomeStatus = 'expected' | 'partially_received' | 'received' | 'cancelled'
@@ -41,6 +56,17 @@ export function IncomePage() {
 
   // Payment history viewer
   const [showHistoryFor, setShowHistoryFor] = useState<string | null>(null)
+
+  // Extra cash: money that came in but is not regular income.
+  const [showExtraForm, setShowExtraForm] = useState(false)
+  const [extraForm, setExtraForm] = useState({
+    amount: '',
+    source: '',
+    account_id: '',
+    date: new Date().toISOString().split('T')[0],
+    notes: '',
+  })
+  const [savingExtra, setSavingExtra] = useState(false)
 
   const currentMonth = getCurrentMonth()
 
@@ -208,6 +234,46 @@ export function IncomePage() {
     await fetchData()
   }
 
+  // Extra cash is a real inflow, so it updates the account immediately and
+  // counts toward the month's allocation plan — but it is not expected income.
+  const handleExtraSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!household || !user) return
+    const amount = parseInt(extraForm.amount) || 0
+    if (amount <= 0 || !extraForm.account_id) return
+
+    setSavingExtra(true)
+    const source = extraForm.source.trim()
+    const result = await recordTransaction({
+      householdId: household.id,
+      userId: user.id,
+      kind: 'income',
+      amount,
+      date: extraForm.date,
+      accountId: extraForm.account_id,
+      description: source || 'Extra cash',
+      notes: extraForm.notes.trim() || null,
+      inflowSource: source || null,
+      isExtraIncome: true,
+    })
+    setSavingExtra(false)
+
+    if (result.error) {
+      alert('Error recording extra cash: ' + result.error)
+      return
+    }
+
+    setExtraForm({
+      amount: '',
+      source: '',
+      account_id: '',
+      date: new Date().toISOString().split('T')[0],
+      notes: '',
+    })
+    setShowExtraForm(false)
+    await fetchData()
+  }
+
   const handleEdit = (income: Transaction) => {
     setEditingIncome(income)
     setForm({
@@ -297,12 +363,18 @@ export function IncomePage() {
   }
 
   const currentMonthIncomes = incomes.filter((i) => i.date.startsWith(currentMonth))
-  const totalReceived = receipts
-    .filter((r) => r.date.startsWith(currentMonth))
-    .reduce((sum, r) => sum + r.amount, 0)
+  // One-shot received rows have no child receipts, so count them directly.
+  const oneShotReceived = currentMonthIncomes
+    .filter((i) => i.status === 'received' && !(i.received_amount || 0))
+    .reduce((sum, i) => sum + i.amount, 0)
+  const totalReceived =
+    receipts
+      .filter((r) => r.date.startsWith(currentMonth))
+      .reduce((sum, r) => sum + r.amount, 0) + oneShotReceived
   const totalExpected = currentMonthIncomes
     .filter((i) => i.status === 'expected' || i.status === 'partially_received')
     .reduce((sum, i) => sum + (i.amount - (i.received_amount || 0)), 0)
+  const currentMonthExtra = currentMonthIncomes.filter((i) => i.is_extra_income)
 
   const getProgress = (income: Transaction) => {
     const received = income.received_amount || 0
@@ -334,33 +406,69 @@ export function IncomePage() {
   return (
     <Layout>
       <div className="space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-text">Income</h1>
-            <p className="text-sm text-text-muted">Plan expected income and record what actually arrives — partial payments included</p>
+            <h1 className="text-2xl font-bold text-text">Money in</h1>
+            <p className="text-sm text-text-muted">
+              Plan what you expect, record what arrives, and give every naira a job.
+            </p>
           </div>
-          <button
-            onClick={() => { setShowForm(true); setEditingIncome(null); setForm({ amount: '', description: '', account_id: '', category_id: '', date: new Date().toISOString().split('T')[0], notes: '' }) }}
-            className="btn-primary"
-          >
-            <Plus className="h-4 w-4" />
-            Add income
-          </button>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => {
+                setShowExtraForm(true)
+                setExtraForm({
+                  amount: '',
+                  source: '',
+                  account_id: accounts[0]?.id || '',
+                  date: new Date().toISOString().split('T')[0],
+                  notes: '',
+                })
+              }}
+              className="btn-secondary"
+            >
+              <Gift className="h-4 w-4" />
+              Record extra cash
+            </button>
+            <button
+              onClick={() => { setShowForm(true); setEditingIncome(null); setForm({ amount: '', description: '', account_id: '', category_id: '', date: new Date().toISOString().split('T')[0], notes: '' }) }}
+              className="btn-primary"
+            >
+              <Plus className="h-4 w-4" />
+              Add expected income
+            </button>
+          </div>
         </div>
 
         {/* Summary */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="stat-card">
             <ArrowDownCircle className="h-5 w-5 text-success" />
             <p className="stat-value text-success">{formatCurrency(totalReceived)}</p>
-            <p className="stat-label">Received this month</p>
+            <p className="stat-label">Money in this month</p>
           </div>
           <div className="stat-card">
             <Clock className="h-5 w-5 text-warning" />
             <p className="stat-value text-warning">{formatCurrency(totalExpected)}</p>
-            <p className="stat-label">Still expected this month</p>
+            <p className="stat-label">Still expected</p>
+          </div>
+          <div className="stat-card">
+            <Gift className="h-5 w-5 text-cta" />
+            <p className="stat-value text-cta">{formatCurrency(currentMonthExtra.reduce((sum, i) => sum + i.amount, 0))}</p>
+            <p className="stat-label">Extra cash this month</p>
           </div>
         </div>
+
+        {household && (
+          <AllocationPlanCard
+            householdId={household.id}
+            month={currentMonth}
+            receivedIncome={totalReceived}
+            expectedIncome={totalExpected}
+            onChanged={fetchData}
+          />
+        )}
 
         {/* Form */}
         <Modal
@@ -520,6 +628,92 @@ export function IncomePage() {
             </div>
         </Modal>
 
+        {/* Extra cash — an inflow, but not expected income */}
+        <Modal
+          open={showExtraForm}
+          title="Record extra cash"
+          description="A gift, refund, side sale or windfall. It counts as money in, but not as expected income."
+          onClose={() => setShowExtraForm(false)}
+          size="lg"
+          footer={
+            <ModalFormFooter
+              formId="extra-cash-form"
+              submitLabel="Record extra cash"
+              saving={savingExtra}
+              disabled={!extraForm.amount || !extraForm.account_id}
+              onCancel={() => setShowExtraForm(false)}
+            />
+          }
+        >
+          <form id="extra-cash-form" onSubmit={handleExtraSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="extra-amount" className="label">Amount (₦)</label>
+                <input
+                  id="extra-amount"
+                  type="number"
+                  value={extraForm.amount}
+                  onChange={(e) => setExtraForm({ ...extraForm, amount: e.target.value })}
+                  className="input-field"
+                  placeholder="0"
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor="extra-source" className="label">Where it came from</label>
+                <input
+                  id="extra-source"
+                  type="text"
+                  value={extraForm.source}
+                  onChange={(e) => setExtraForm({ ...extraForm, source: e.target.value })}
+                  className="input-field"
+                  placeholder="e.g. Gift from Mum, refund, side sale"
+                />
+              </div>
+              <div>
+                <label htmlFor="extra-account" className="label">Into account</label>
+                <select
+                  id="extra-account"
+                  value={extraForm.account_id}
+                  onChange={(e) => setExtraForm({ ...extraForm, account_id: e.target.value })}
+                  className="input-field"
+                  required
+                >
+                  <option value="">Select account</option>
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>{a.name} ({formatCurrency(a.balance)})</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="extra-date" className="label">Date received</label>
+                <input
+                  id="extra-date"
+                  type="date"
+                  value={extraForm.date}
+                  onChange={(e) => setExtraForm({ ...extraForm, date: e.target.value })}
+                  className="input-field"
+                  required
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="extra-notes" className="label">Notes (optional)</label>
+                <input
+                  id="extra-notes"
+                  type="text"
+                  value={extraForm.notes}
+                  onChange={(e) => setExtraForm({ ...extraForm, notes: e.target.value })}
+                  className="input-field"
+                  placeholder="Anything you want to remember later"
+                />
+                <p className="mt-1 text-xs text-text-muted">
+                  The money is added to the account immediately and counts toward this month's plan.
+                </p>
+              </div>
+            </div>
+          </form>
+        </Modal>
+
         {/* Income list */}
         {loading ? (
           <div className="flex justify-center py-12">
@@ -558,10 +752,18 @@ export function IncomePage() {
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <p className="text-sm font-medium text-text">{income.description}</p>
+                          {income.is_extra_income && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-cta/10 px-2 py-0.5 text-[10px] font-medium text-cta">
+                              <Gift className="h-2.5 w-2.5" /> Extra cash
+                            </span>
+                          )}
                           {getStatusBadge(income)}
                         </div>
                         <p className="text-xs text-text-muted">
-                          Expected {formatCurrency(income.amount)} • Due {income.date}
+                          {income.is_extra_income
+                            ? `Received ${formatCurrency(income.amount)} • ${income.date}`
+                            : `Expected ${formatCurrency(income.amount)} • Due ${income.date}`}
+                          {income.is_extra_income && income.inflow_source && ` • From ${income.inflow_source}`}
                           {showProgress && (
                             <> • Received {formatCurrency(received)} • Outstanding {formatCurrency(outstanding)}</>
                           )}

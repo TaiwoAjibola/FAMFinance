@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
 import { useFinanceActions } from '@/contexts/FinanceActionsContext'
+import { Mascot } from '@/components/ui/Mascot'
+import { AskFamSheet } from '@/components/finance/AskFamSheet'
 import {
   LayoutDashboard,
   Wallet,
@@ -19,25 +21,34 @@ import {
   ChevronDown,
   Users,
   HandCoins,
-  Sparkles,
 } from 'lucide-react'
 
-const navItems = [
-  { path: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { path: '/accounts', label: 'Accounts', icon: Wallet },
-  { path: '/income', label: 'Income', icon: ArrowDownCircle },
-  { path: '/expenses', label: 'Expenses', icon: ArrowUpCircle },
-  { path: '/transactions', label: 'Transactions', icon: ArrowRightLeft },
-  { path: '/debts', label: 'Debts', icon: HandCoins },
-  { path: '/budget', label: 'Budget', icon: Calendar },
-  { path: '/planned', label: 'Planned', icon: Target },
-  { path: '/savings', label: 'Savings', icon: PiggyBank },
-  { path: '/insights', label: 'AI Insights', icon: Sparkles },
+const navGroups = [
+  {
+    label: 'Money',
+    items: [
+      { path: '/', label: 'Home', icon: LayoutDashboard },
+      { path: '/income', label: 'Money in', icon: ArrowDownCircle },
+      { path: '/expenses', label: 'Money out', icon: ArrowUpCircle },
+      { path: '/accounts', label: 'Accounts', icon: Wallet },
+      { path: '/transactions', label: 'History', icon: ArrowRightLeft },
+    ],
+  },
+  {
+    label: 'Plan',
+    items: [
+      { path: '/budget', label: 'Budget', icon: Calendar },
+      { path: '/planned', label: 'Coming up', icon: Target },
+      { path: '/savings', label: 'Savings', icon: PiggyBank },
+      { path: '/debts', label: 'Debts', icon: HandCoins },
+    ],
+  },
 ]
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [askOpen, setAskOpen] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
   const { user, signOut } = useAuth()
@@ -59,7 +70,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         >
           {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
-        <Link to="/" className="text-lg font-bold text-primary">
+        <Link to="/" className="flex items-center gap-1.5 text-lg font-bold text-primary">
+          <Mascot pose="proud" size={28} decorative />
           FamFinance
         </Link>
         <div className="relative">
@@ -123,7 +135,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         } lg:translate-x-0`}
       >
         <div className="flex h-14 items-center border-b border-border px-4">
-          <Link to="/" className="text-lg font-bold text-primary">
+          <Link to="/" className="flex items-center gap-2 text-lg font-bold text-primary">
+            <Mascot pose="proud" size={30} decorative />
             FamFinance
           </Link>
         </div>
@@ -137,7 +150,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-text-muted transition-colors hover:bg-success/5 hover:text-success cursor-pointer"
             >
               <ArrowDownCircle className="h-4 w-4 text-success" />
-              Add income
+              Money in
             </button>
             <button
               type="button"
@@ -145,7 +158,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-text-muted transition-colors hover:bg-danger/5 hover:text-danger cursor-pointer"
             >
               <ArrowUpCircle className="h-4 w-4 text-danger" />
-              Add expense
+              Money out
             </button>
             <button
               type="button"
@@ -153,32 +166,39 @@ export function Layout({ children }: { children: React.ReactNode }) {
               className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-text-muted transition-colors hover:bg-cta/5 hover:text-cta cursor-pointer"
             >
               <ArrowRightLeft className="h-4 w-4 text-cta" />
-              Transfer money
+              Move money
             </button>
           </div>
         </div>
 
         <nav className="flex-1 overflow-y-auto p-3">
-          <div className="space-y-1">
-            {navItems.map((item) => {
-              const isActive = location.pathname === item.path
-              return (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  onClick={() => setSidebarOpen(false)}
-                  className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors duration-200 ${
-                    isActive
-                      ? 'bg-cta/10 text-cta'
-                      : 'text-text-muted hover:bg-surface-alt hover:text-text'
-                  }`}
-                >
-                  <item.icon className="h-4 w-4" />
-                  {item.label}
-                </Link>
-              )
-            })}
-          </div>
+          {navGroups.map((group) => (
+            <div key={group.label} className="mb-2 last:mb-0">
+              <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-text-light">
+                {group.label}
+              </p>
+              <div className="space-y-1">
+                {group.items.map((item) => {
+                  const isActive = location.pathname === item.path
+                  return (
+                    <Link
+                      key={item.path}
+                      to={item.path}
+                      onClick={() => setSidebarOpen(false)}
+                      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors duration-200 ${
+                        isActive
+                          ? 'bg-cta/10 text-cta'
+                          : 'text-text-muted hover:bg-surface-alt hover:text-text'
+                      }`}
+                    >
+                      <item.icon className="h-4 w-4" />
+                      {item.label}
+                    </Link>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
 
         <div className="border-t border-border p-3">
@@ -227,6 +247,21 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <div className="container-app py-4 pb-24 sm:py-6 lg:py-8 lg:pb-8">{children}</div>
       </main>
 
+      {/* Floating assistant — no dedicated AI page needed. */}
+      <button
+        type="button"
+        onClick={() => setAskOpen(true)}
+        className="fixed bottom-24 right-4 z-30 flex items-center gap-2 rounded-full border border-border bg-surface py-1.5 pl-1.5 pr-3 shadow-lg transition-transform hover:-translate-y-0.5 hover:bg-surface-alt cursor-pointer lg:bottom-6 lg:right-6"
+        aria-label="Ask Fam"
+      >
+        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-cta/10">
+          <Mascot pose="hello" size={30} decorative />
+        </span>
+        <span className="text-sm font-semibold text-text">Ask Fam</span>
+      </button>
+
+      <AskFamSheet open={askOpen} onClose={() => setAskOpen(false)} />
+
       {/* Mobile quick actions — the primary "record something" entry point on
           phones and tablets, where the sidebar is hidden. */}
       <QuickActionBar />
@@ -239,9 +274,9 @@ function QuickActionBar() {
   const { openTransaction } = useFinanceActions()
 
   const items = [
-    { label: 'Income', icon: ArrowDownCircle, tone: 'text-success', run: () => openTransaction('income') },
-    { label: 'Expense', icon: ArrowUpCircle, tone: 'text-danger', run: () => openTransaction('expense') },
-    { label: 'Transfer', icon: ArrowRightLeft, tone: 'text-cta', run: () => openTransaction('transfer') },
+    { label: 'Money in', icon: ArrowDownCircle, tone: 'text-success', run: () => openTransaction('income') },
+    { label: 'Money out', icon: ArrowUpCircle, tone: 'text-danger', run: () => openTransaction('expense') },
+    { label: 'Move', icon: ArrowRightLeft, tone: 'text-cta', run: () => openTransaction('transfer') },
     { label: 'Debts', icon: HandCoins, tone: 'text-warning', run: () => navigate('/debts') },
   ]
 

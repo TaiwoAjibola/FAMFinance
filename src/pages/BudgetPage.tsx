@@ -8,6 +8,7 @@ import { reverseTransaction } from '@/lib/transactions'
 import { SUGGESTED_EXPENSE_CATEGORIES, SUGGESTED_INCOME_CATEGORIES } from '@/lib/categories'
 import { Layout } from '@/components/layout/Layout'
 import { Table, Th, Td } from '@/components/Table'
+import { AllocationPlanCard } from '@/components/finance/AllocationPlanCard'
 import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Repeat, Tag, Settings, Wallet, History, Users, Ban } from 'lucide-react'
 import { IconButton } from '@/components/ui/IconButton'
 import { Modal } from '@/components/ui/Modal'
@@ -849,6 +850,17 @@ export function BudgetPage() {
                 <p className="stat-value">{formatCurrency(outstandingObligations)}</p>
               </div>
             </div>
+
+            {household && (
+              <AllocationPlanCard
+                householdId={household.id}
+                month={currentMonth}
+                receivedIncome={monthOverview.receivedIncome}
+                expectedIncome={monthOverview.expectedIncome}
+                compact
+                hideWhenEmpty
+              />
+            )}
 
             {/* Month overview: plan vs actual */}
             <div className="card">

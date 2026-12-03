@@ -2,8 +2,9 @@ import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
-import { formatCurrency } from '@/lib/utils'
+import { formatCurrency, getCurrentMonth } from '@/lib/utils'
 import { Layout } from '@/components/layout/Layout'
+import { EnvelopeNote } from '@/components/finance/EnvelopeNote'
 import { Modal, ModalFormFooter } from '@/components/ui/Modal'
 import { IconButton } from '@/components/ui/IconButton'
 import { Plus, PiggyBank, Target, Pencil, Trash2, Wallet, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react'
@@ -210,6 +211,15 @@ export function SavingsPage() {
             New goal
           </button>
         </div>
+
+        {household && (
+          <EnvelopeNote
+            householdId={household.id}
+            month={getCurrentMonth()}
+            kind="savings"
+            noun="savings"
+          />
+        )}
 
         {/* Summary */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

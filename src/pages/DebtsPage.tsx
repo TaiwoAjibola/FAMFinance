@@ -15,6 +15,8 @@ import {
   type DebtFormValues,
 } from '@/components/debts/DebtForm'
 import { DEFAULT_CURRENCY, formatCurrency, groupByCurrency } from '@/lib/currency'
+import { getCurrentMonth } from '@/lib/utils'
+import { EnvelopeNote } from '@/components/finance/EnvelopeNote'
 import { summariseDebt, todayIso, totalRepaid } from '@/lib/debtSchedule'
 import { replacePendingInstallments, resyncFromDatabase } from '@/lib/debtSync'
 import { applyTransactionEffect } from '@/lib/transactions'
@@ -243,6 +245,15 @@ export function DebtsPage() {
             Add debt
           </button>
         </div>
+
+        {household && (
+          <EnvelopeNote
+            householdId={household.id}
+            month={getCurrentMonth()}
+            kind="debt"
+            noun="debt"
+          />
+        )}
 
         {/* Totals — kept per currency, never summed across currencies */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

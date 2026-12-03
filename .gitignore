@@ -31,3 +31,6 @@ dist-ssr
 
 # Vercel CLI local env pull (may contain OIDC tokens)
 .env.vercel
+
+# Supabase CLI link metadata
+supabase/.temp/
