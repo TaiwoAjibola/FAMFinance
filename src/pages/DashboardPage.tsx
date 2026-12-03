@@ -171,7 +171,7 @@ export function DashboardPage() {
         {/* Header */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <Mascot pose="proud" size={52} decorative className="-my-2 hidden shrink-0 sm:block" />
+            <Mascot pose="proud" size={52} decorative motion="idle" className="-my-2 hidden shrink-0 sm:block" />
             <div>
               <h1 className="text-2xl font-bold text-text">Home</h1>
               <p className="text-sm text-text-muted">{getMonthLabel(currentMonth)}</p>

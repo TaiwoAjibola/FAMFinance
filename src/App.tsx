@@ -3,6 +3,7 @@ import React, { Suspense, lazy } from 'react'
 import { AuthProvider, useAuth } from '@/contexts/AuthContext'
 import { HouseholdProvider, useHousehold } from '@/contexts/HouseholdContext'
 import { FinanceActionsProvider } from '@/contexts/FinanceActionsContext'
+import { MascotProvider } from '@/contexts/MascotContext'
 import { OnboardingProvider } from '@/contexts/OnboardingContext'
 import { LoginPage } from '@/pages/LoginPage'
 import { SignUpPage } from '@/pages/SignUpPage'
@@ -112,9 +113,11 @@ function App() {
       <AuthProvider>
         <HouseholdProvider>
           <FinanceActionsProvider>
-            <OnboardingProvider>
-              <AppRoutes />
-            </OnboardingProvider>
+            <MascotProvider>
+              <OnboardingProvider>
+                <AppRoutes />
+              </OnboardingProvider>
+            </MascotProvider>
           </FinanceActionsProvider>
         </HouseholdProvider>
       </AuthProvider>

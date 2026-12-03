@@ -80,6 +80,7 @@ export function AllocationPlanCard({
   const [previousLines, setPreviousLines] = useState<AllocationLine[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [justSaved, setJustSaved] = useState(false)
 
   const totalAvailable = receivedIncome + expectedIncome
   const totalPercent = allocationTotal(lines)
@@ -98,6 +99,12 @@ export function AllocationPlanCard({
     if (householdId) void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [householdId, month])
+
+  useEffect(() => {
+    if (!justSaved) return
+    const timer = window.setTimeout(() => setJustSaved(false), 2800)
+    return () => window.clearTimeout(timer)
+  }, [justSaved])
 
   const openEditor = async () => {
     setDraft(linesToDraft(lines))
@@ -148,6 +155,7 @@ export function AllocationPlanCard({
 
     setLines(result.lines)
     setEditorOpen(false)
+    setJustSaved(true)
     onChanged?.()
   }
 
@@ -174,13 +182,22 @@ export function AllocationPlanCard({
           </button>
         </div>
 
+        {justSaved && lines.length > 0 && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-success/20 bg-success/5 px-3 py-2">
+            <Mascot pose="thumbs-up" size={34} decorative motion="celebrate" />
+            <p className="text-xs font-medium text-success">
+              Plan saved. Every naira has a job.
+            </p>
+          </div>
+        )}
+
         {loading ? (
           <div className="flex justify-center py-8">
             <Loader2 className="h-5 w-5 animate-spin text-cta" />
           </div>
         ) : lines.length === 0 ? (
           <div className="mt-4 flex flex-col items-center gap-2 rounded-xl bg-surface-alt px-4 py-6 text-center">
-            <Mascot pose="presenting" size={96} decorative />
+            <Mascot pose="presenting" size={96} decorative motion="enter" />
             <p className="text-sm font-medium text-text">No plan for this month yet</p>
             <p className="max-w-sm text-xs text-text-muted">
               Start with a template like 50/30/20, or build your own buckets. It takes less than a minute.

@@ -6,6 +6,7 @@ import { formatCurrency, getCurrentMonth } from '@/lib/utils'
 import { Layout } from '@/components/layout/Layout'
 import { EnvelopeNote } from '@/components/finance/EnvelopeNote'
 import { Modal, ModalFormFooter } from '@/components/ui/Modal'
+import { Mascot } from '@/components/ui/Mascot'
 import { IconButton } from '@/components/ui/IconButton'
 import { Plus, PiggyBank, Target, Pencil, Trash2, Wallet, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react'
 import type { SavingsGoal, Account } from '@/types'
@@ -446,7 +447,7 @@ export function SavingsPage() {
           </div>
         ) : goals.length === 0 ? (
           <div className="card py-12 text-center">
-            <PiggyBank className="mx-auto h-10 w-10 text-text-light" />
+            <Mascot pose="presenting" size={96} decorative motion="enter" className="mx-auto block" />
             <p className="mt-3 text-sm text-text-muted">No savings goals yet</p>
             <button onClick={() => setShowForm(true)} className="btn-primary mt-4">
               <Plus className="h-4 w-4" />

@@ -97,7 +97,7 @@ export function AskFamSheet({ open, onClose }: AskFamSheetProps) {
       <div className="space-y-4">
         {turns.length === 0 && (
           <div className="flex flex-col items-center px-2 py-2 text-center">
-            <Mascot pose="hello" size={132} decorative />
+            <Mascot pose="hello" size={132} decorative motion="enter" />
             <p className="mt-1 text-sm font-medium text-text">Hi, I'm Fam.</p>
             <p className="mt-1 max-w-sm text-xs text-text-muted">
               Ask me where your money went, what is left, or what needs attention. I only use
@@ -141,7 +141,7 @@ export function AskFamSheet({ open, onClose }: AskFamSheetProps) {
             {turn.error && (
               <div className="flex items-start gap-2">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-cta/10">
-                  <Mascot pose="steaming" size={26} decorative />
+                  <Mascot pose="steaming" size={26} decorative motion="warn" />
                 </span>
                 <div className="flex items-start gap-2 rounded-2xl rounded-tl-sm bg-danger/10 px-3 py-2 text-sm text-danger">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
