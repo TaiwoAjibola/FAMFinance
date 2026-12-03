@@ -1,15 +1,46 @@
 import { Link } from 'react-router-dom'
 import {
   ArrowDownCircle,
+  ArrowRight,
   ArrowUpCircle,
   Calendar,
+  ChevronDown,
   HandCoins,
   PiggyBank,
-  Wallet,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Users,
+  Wallet,
 } from 'lucide-react'
+import { Mascot } from '@/components/ui/Mascot'
+
+const STEPS = [
+  {
+    icon: ArrowDownCircle,
+    step: '01',
+    title: 'Money in',
+    text: 'You name what is expected — salary, side income, support — and record what actually arrives. Partial payments are welcome.',
+  },
+  {
+    icon: ShieldCheck,
+    step: '02',
+    title: 'Give it a job',
+    text: 'Income gets split into envelopes: spending, savings, debt, obligations, buffer — or your own buckets. Every naira gets a job.',
+  },
+  {
+    icon: ArrowUpCircle,
+    step: '03',
+    title: 'Money out',
+    text: 'Expenses and transfers are logged against funded envelopes, so nothing is spent twice and nothing is hidden.',
+  },
+  {
+    icon: PiggyBank,
+    step: '04',
+    title: "What's left",
+    text: 'The leftover is visible. You decide what to do with it — save it, spend it, move it, or plan for it.',
+  },
+]
 
 const FEATURES = [
   {
@@ -42,20 +73,59 @@ const FEATURES = [
     title: 'Shared household',
     text: 'Invite your spouse by link. Editors can record, viewers can follow along.',
   },
+  {
+    icon: ArrowDownCircle,
+    title: 'Extra cash, easily',
+    text: 'Record that side hustle, bonus, or refund with a source — just as easy as an expense.',
+  },
+  {
+    icon: Sparkles,
+    title: 'Ask Fam',
+    text: 'A friendly floating assistant that answers from the figures your household actually recorded.',
+  },
+]
+
+const FAQS = [
+  {
+    q: 'Where does the money go?',
+    a: 'Income is split into envelopes — spending, savings, debt, obligations, buffer — or custom buckets you design. Envelopes plan and earmark; they do not move balances on their own. Record the money out and envelopes tell you what is still available.',
+  },
+  {
+    q: 'What if income is late or only partially arrives?',
+    a: 'Plans are built from expected income, while what actually lands in the account is recorded as it comes in. The plan and the bankbook stay honest with each other.',
+  },
+  {
+    q: 'How do debt repayments work?',
+    a: 'You can repay in bits — any amount, on any date — and the debt view keeps the remaining balance straight. Each repayment is recorded like an expense so it flows through the envelopes correctly.',
+  },
+  {
+    q: 'Is my household’s data private?',
+    a: 'Everything is scoped to your household. Members share the picture, not the keys: editors record, viewers follow along, and access stays within the household you created.',
+  },
+  {
+    q: 'What does Ask Fam actually do?',
+    a: 'Ask Fam answers from the figures your household has recorded — where money went, what is left, what needs attention. It is a friendly layer on top of your ledger, not a financial advisor.',
+  },
 ]
 
 export function LandingPage() {
   return (
-    <div className="min-h-screen bg-primary">
-      <div className="mx-auto max-w-5xl px-4 py-10 sm:py-16">
+    <div className="min-h-screen bg-primary text-white">
+      <div className="mx-auto max-w-5xl px-4 pb-20 pt-6 sm:px-6 sm:pt-10">
         {/* Header */}
         <header className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent/20">
+          <Link to="/" className="flex items-center gap-2">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent/20">
               <Wallet className="h-5 w-5 text-accent" />
-            </div>
-            <span className="text-lg font-bold text-white">FamFinance</span>
-          </div>
+            </span>
+            <span className="text-lg font-bold">FamFinance</span>
+          </Link>
+          <nav className="hidden items-center gap-6 text-sm font-medium text-text-light md:flex">
+            <a href="#how" className="hover:text-white">How it works</a>
+            <a href="#features" className="hover:text-white">Features</a>
+            <a href="#mascot" className="hover:text-white">Meet Fam</a>
+            <a href="#faq" className="hover:text-white">FAQ</a>
+          </nav>
           <div className="flex items-center gap-2">
             <Link
               to="/login"
@@ -73,39 +143,70 @@ export function LandingPage() {
         </header>
 
         {/* Hero */}
-        <section className="mt-14 sm:mt-20">
-          <h1 className="text-3xl font-bold leading-tight text-white sm:text-5xl">
-            Your household's money, <span className="text-accent">clearly in view.</span>
-          </h1>
-          <p className="mt-4 max-w-2xl text-base leading-relaxed text-text-light sm:text-lg">
-            FamFinance is a simple, private finance tracker for your family. See what comes in,
-            what goes out, what you plan to spend, what you owe, and what you're saving — all in
-            one place, from your phone.
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Link
-              to="/signup"
-              className="rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-primary hover:bg-accent-light transition-colors"
-            >
-              Get started free
-            </Link>
-            <Link
-              to="/login"
-              className="rounded-lg border border-white/20 px-6 py-3 text-sm font-medium text-white hover:bg-white/10 transition-colors"
-            >
-              I already have an account
-            </Link>
+        <section className="mt-16 grid items-center gap-12 sm:mt-24 sm:grid-cols-2">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Private · Simple · Family</p>
+            <h1 className="mt-4 text-4xl font-bold leading-tight text-white sm:text-6xl">
+              Your household's money, <span className="text-accent">clearly in view.</span>
+            </h1>
+            <p className="mt-6 max-w-xl text-base leading-relaxed text-text-light sm:text-lg">
+              FamFinance turns your family's cash into a plan you can actually follow: money in,
+              give it a job, money out, what's left. No spreadsheets, no guilt trips, just the four
+              moves that make a household budget feel human.
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Link
+                to="/signup"
+                className="rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-primary hover:bg-accent-light transition-colors"
+              >
+                Start your family's plan
+              </Link>
+              <a
+                href="#how"
+                className="rounded-lg border border-white/20 px-6 py-3 text-sm font-medium text-white hover:bg-white/10 transition-colors"
+              >
+                See how it works
+              </a>
+            </div>
+            <p className="mt-6 text-xs text-text-light">
+              <span className="inline-flex items-center gap-1.5"><Smartphone className="h-3.5 w-3.5" /> Installable as an app</span>
+              {' · '}
+              <span className="inline-flex items-center gap-1.5"><ShieldCheck className="h-3.5 w-3.5" /> Private to your household</span>
+            </p>
           </div>
-          <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-xs text-text-light">
-            <span className="inline-flex items-center gap-1.5"><Smartphone className="h-3.5 w-3.5" /> Installable as an app</span>
-            <span className="inline-flex items-center gap-1.5"><ShieldCheck className="h-3.5 w-3.5" /> Private to your household</span>
+
+          <div className="relative mx-auto w-full max-w-md">
+            <div className="absolute inset-0 rounded-full bg-accent/15 blur-3xl" aria-hidden />
+            <Mascot pose="proud" size={170} decorative motion="idle" />
           </div>
         </section>
 
+        {/* How it works */}
+        <section id="how" className="mt-24 scroll-mt-24">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">The Fam way</p>
+          <h2 className="mt-3 text-2xl font-bold text-white sm:text-4xl">Four moves. One household. Zero mystery money.</h2>
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-text-light sm:text-base">
+            The whole product follows one spine. Every screen is just a stage on it.
+          </p>
+          <ol className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {STEPS.map((s) => (
+              <li key={s.step} className="rounded-xl border border-white/10 bg-white/5 p-5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-widest text-accent">{s.step}</span>
+                  <s.icon className="h-5 w-5 text-text-light" />
+                </div>
+                <h3 className="mt-3 text-lg font-semibold text-white">{s.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-text-light">{s.text}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
         {/* Features */}
-        <section className="mt-16">
-          <h2 className="text-xl font-semibold text-white sm:text-2xl">Everything your household tracks</h2>
-          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <section id="features" className="mt-24 scroll-mt-24">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Inside the app</p>
+          <h2 className="mt-3 text-2xl font-bold text-white sm:text-4xl">Everything your household tracks</h2>
+          <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {FEATURES.map((f) => (
               <div key={f.title} className="rounded-xl border border-white/10 bg-white/5 p-5">
                 <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent/15">
@@ -118,9 +219,87 @@ export function LandingPage() {
           </div>
         </section>
 
+        {/* Mascot */}
+        <section id="mascot" className="mt-24 scroll-mt-24">
+          <div className="rounded-2xl border border-white/10 bg-white/5 p-8 sm:p-12">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Meet Fam</p>
+            <h2 className="mt-3 text-2xl font-bold text-white sm:text-4xl">Your money has a friend.</h2>
+            <p className="mt-4 max-w-2xl text-sm leading-relaxed text-text-light sm:text-lg">
+              Fam is the mascot who keeps the story of your household's money straight — waving
+              hello at the start of the month, proud when the plan works, cool as a cucumber otherwise.
+              Male or female, same Fam.
+            </p>
+            <div className="mt-8 flex flex-wrap items-center gap-6">
+              <Mascot pose="proud" size={150} decorative motion="idle" />
+              <div>
+                <Link
+                  to="/signup"
+                  className="inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-3 text-sm font-semibold text-primary hover:bg-accent-light transition-colors"
+                >
+                  Meet your Fam <ArrowRight className="h-4 w-4" />
+                </Link>
+                <p className="mt-3 text-xs text-text-light">
+                  Six poses. Six moods. Zero spreadsheets.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* FAQ */}
+        <section id="faq" className="mt-24 scroll-mt-24">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Good questions</p>
+          <h2 className="mt-3 text-2xl font-bold text-white sm:text-4xl">FamFinance, explained</h2>
+          <div className="mt-8 space-y-3">
+            {FAQS.map((f) => (
+              <details key={f.q} className="group rounded-xl border border-white/10 bg-white/5 p-5">
+                <summary className="cursor-pointer list-none text-base font-semibold text-white">
+                  {f.q}
+                  <ChevronDown className="ml-3 inline h-4 w-4 text-accent transition-transform group-open:rotate-180" />
+                </summary>
+                <p className="mt-3 text-sm leading-relaxed text-text-light">{f.a}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        {/* Final CTA */}
+        <section className="mt-24">
+          <div className="rounded-2xl bg-accent/10 p-8 text-center sm:p-14">
+            <h2 className="text-2xl font-bold text-white sm:text-4xl">Give your family's money a job.</h2>
+            <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-text-light sm:text-lg">
+              Start with an envelope plan this month. If it feels right, come back for the next one.
+            </p>
+            <div className="mt-8 flex flex-wrap justify-center gap-3">
+              <Link
+                to="/signup"
+                className="rounded-lg bg-accent px-6 py-3 text-sm font-semibold text-primary hover:bg-accent-light transition-colors"
+              >
+                Start your family's plan
+              </Link>
+              <Link
+                to="/login"
+                className="rounded-lg border border-white/20 px-6 py-3 text-sm font-medium text-white hover:bg-white/10 transition-colors"
+              >
+                I already have an account
+              </Link>
+            </div>
+          </div>
+        </section>
+
         {/* Footer */}
-        <footer className="mt-16 border-t border-white/10 pt-6 text-center text-xs text-text-light">
+        <footer className="mt-20 border-t border-white/10 pt-8 text-center text-xs text-text-light">
           <p>FamFinance — household finance, made simple.</p>
+          <p className="mt-2 max-w-2xl">
+            FamFinance is a personal finance tracking tool, not financial advice. Figures you see are
+            from records you keep; envelopes plan, they do not move balances on their own.
+          </p>
+          <div className="mt-4 flex flex-wrap justify-center gap-4">
+            <a href="#how" className="hover:text-white">How it works</a>
+            <a href="#features" className="hover:text-white">Features</a>
+            <a href="#mascot" className="hover:text-white">Meet Fam</a>
+            <a href="#faq" className="hover:text-white">FAQ</a>
+          </div>
         </footer>
       </div>
     </div>
