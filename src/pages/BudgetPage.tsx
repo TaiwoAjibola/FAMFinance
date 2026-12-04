@@ -873,7 +873,7 @@ export function BudgetPage() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="rounded-lg bg-surface-alt p-3">
                   <p className="text-xs font-medium text-text-muted uppercase tracking-wide">Money coming in</p>
-                  <p className="mt-1 text-sm text-text">
+                  <p className="mt-1 text-sm tabular-nums text-text">
                     <span className="font-semibold text-success">{formatCurrency(monthOverview.receivedIncome)}</span> received
                   </p>
                   <p className="text-xs text-text-muted">
@@ -882,7 +882,7 @@ export function BudgetPage() {
                 </div>
                 <div className="rounded-lg bg-surface-alt p-3">
                   <p className="text-xs font-medium text-text-muted uppercase tracking-wide">Monthly budget</p>
-                  <p className="mt-1 text-sm text-text">
+                  <p className="mt-1 text-sm tabular-nums text-text">
                     <span className="font-semibold text-text">{formatCurrency(totalSpent)}</span> spent
                   </p>
                   <p className="text-xs text-text-muted">
@@ -891,7 +891,7 @@ export function BudgetPage() {
                 </div>
                 <div className="rounded-lg bg-surface-alt p-3">
                   <p className="text-xs font-medium text-text-muted uppercase tracking-wide">Planned expenses</p>
-                  <p className="mt-1 text-sm text-text">
+                  <p className="mt-1 text-sm tabular-nums text-text">
                     <span className="font-semibold text-cta">{formatCurrency(monthOverview.plannedTotal)}</span> upcoming
                   </p>
                   <p className="text-xs text-text-muted">
@@ -1187,13 +1187,13 @@ export function BudgetPage() {
                               </div>
                             </Td>
                             <Td align="right">
-                              <span className="font-medium">{formatCurrency(item.budgeted_amount)}</span>
+                              <span className="font-medium tabular-nums">{formatCurrency(item.budgeted_amount)}</span>
                             </Td>
                             <Td align="right">
-                              <span className={item.spent_amount > 0 ? 'font-medium' : 'text-text-muted'}>{formatCurrency(item.spent_amount)}</span>
+                              <span className={`tabular-nums ${item.spent_amount > 0 ? 'font-medium' : 'text-text-muted'}`}>{formatCurrency(item.spent_amount)}</span>
                             </Td>
                             <Td align="right">
-                              <span className={`font-medium ${remaining >= 0 ? 'text-success' : 'text-danger'}`}>
+                              <span className={`font-medium tabular-nums ${remaining >= 0 ? 'text-success' : 'text-danger'}`}>
                                 {remaining >= 0 ? '' : '−'}{formatCurrency(Math.abs(remaining))}
                               </span>
                             </Td>
@@ -1275,10 +1275,10 @@ export function BudgetPage() {
                   <tfoot>
                     <tr className="border-t-2 border-border">
                       <Td className="font-semibold">Total</Td>
-                      <Td align="right" className="font-semibold">{formatCurrency(totalBudgeted)}</Td>
-                      <Td align="right" className="font-semibold">{formatCurrency(totalSpent)}</Td>
+                      <Td align="right" className="font-semibold tabular-nums">{formatCurrency(totalBudgeted)}</Td>
+                      <Td align="right" className="font-semibold tabular-nums">{formatCurrency(totalSpent)}</Td>
                       <Td align="right">
-                        <span className={`font-semibold ${variance >= 0 ? 'text-success' : 'text-danger'}`}>
+                        <span className={`font-semibold tabular-nums ${variance >= 0 ? 'text-success' : 'text-danger'}`}>
                           {variance >= 0 ? '' : '−'}{formatCurrency(Math.abs(variance))}
                         </span>
                       </Td>
@@ -1427,10 +1427,10 @@ export function BudgetPage() {
                           <span className="rounded bg-surface-alt px-1.5 py-0.5 text-[10px] text-text-muted">{obligationTypeLabel(o.obligation_type)}</span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium text-text">{formatCurrency(o.amount)}</span>
-                          {paid > 0 ? <span className="text-xs text-success">paid {formatCurrency(paid)}</span> : null}
+                          <span className="text-sm font-medium tabular-nums text-text">{formatCurrency(o.amount)}</span>
+                          {paid > 0 ? <span className="text-xs tabular-nums text-success">paid {formatCurrency(paid)}</span> : null}
                           {remaining > 0 && o.status !== 'waived' ? (
-                            <span className="text-xs text-text-muted">· {formatCurrency(remaining)} left</span>
+                            <span className="text-xs tabular-nums text-text-muted">· {formatCurrency(remaining)} left</span>
                           ) : null}
                           {o.due_date ? <span className="text-xs text-text-muted">due {o.due_date}</span> : null}
                           <span className={`badge ${displayStatus === 'paid' ? 'badge-success' : displayStatus === 'waived' ? 'badge-neutral' : displayStatus === 'overdue' ? 'badge-danger' : 'badge-warning'}`}>{displayStatus}</span>
@@ -1542,7 +1542,7 @@ export function BudgetPage() {
                   {(obligationPayments[showObligationPaymentsRow.id] || []).map((p) => (
                     <div key={p.id} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
                       <div className="text-sm">
-                        <span className="font-medium text-text">{formatCurrency(p.amount)}</span>
+                        <span className="font-medium tabular-nums text-text">{formatCurrency(p.amount)}</span>
                         <span className="text-text-muted"> · {p.date}</span>
                         {p.notes ? <span className="text-text-muted"> · {p.notes}</span> : null}
                       </div>

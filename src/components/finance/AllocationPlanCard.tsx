@@ -211,10 +211,10 @@ export function AllocationPlanCard({
           <div className="mt-4 space-y-2">
             <div className="flex items-baseline justify-between gap-3">
               <p className="text-xs text-text-muted">
-                Based on <span className="font-medium text-text">{formatCurrency(totalAvailable)}</span> available
+                Based on <span className="font-medium tabular-nums text-text">{formatCurrency(totalAvailable)}</span> available
                 this month
               </p>
-              <p className="shrink-0 text-xs text-text-muted">
+              <p className="shrink-0 text-xs tabular-nums text-text-muted">
                 {formatCurrency(receivedIncome)} received
                 {expectedIncome > 0 ? ` · ${formatCurrency(expectedIncome)} expected` : ''}
               </p>
@@ -236,7 +236,7 @@ export function AllocationPlanCard({
                       </span>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-text">{line.name}</p>
-                        <p className="truncate text-xs text-text-muted">
+                        <p className="truncate text-xs tabular-nums text-text-muted">
                           {ALLOCATION_KIND_LABELS[line.kind]}
                           {partiallyFunded ? ` · ${formatCurrency(funded)} funded so far` : ''}
                         </p>
@@ -406,7 +406,7 @@ export function AllocationPlanCard({
             )}
           </div>
 
-          <div className="rounded-lg bg-surface-alt px-3 py-2.5 text-xs text-text-muted">
+          <div className="rounded-lg bg-surface-alt px-3 py-2.5 text-xs tabular-nums text-text-muted">
             Amounts use this month's income: {formatCurrency(receivedIncome)} received
             {expectedIncome > 0 ? ` + ${formatCurrency(expectedIncome)} expected` : ''} ={' '}
             <span className="font-medium text-text">{formatCurrency(totalAvailable)}</span>. Money is only

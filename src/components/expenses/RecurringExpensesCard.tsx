@@ -131,7 +131,7 @@ export function RecurringExpensesCard(props: {
             <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
               <div>
                 <p className="font-medium text-text">{r.name} <span className="text-xs font-normal text-text-muted capitalize">· {r.frequency}</span></p>
-                <p className="text-sm text-text-muted">{formatCurrency(r.amount, currency)} {r.next_due_date ? `· next due ${r.next_due_date}` : ''}</p>
+                <p className="text-sm tabular-nums text-text-muted">{formatCurrency(r.amount, currency)} {r.next_due_date ? `· next due ${r.next_due_date}` : ''}</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="btn-primary py-1.5 px-3 text-xs" onClick={() => { setPaying(r); setPayAccountId(accounts[0]?.id || ''); setPayDate(new Date().toISOString().slice(0, 10)) }}><CheckCircle2 className="h-4 w-4" />Mark paid</button>

@@ -361,7 +361,7 @@ export function DebtDetailModal({
                         {r.installment_number ? (
                           <span className="text-text-muted">#{r.installment_number}</span>
                         ) : null}
-                        <span className="font-medium">{formatCurrency(r.amount, currency)}</span>
+                        <span className="font-medium tabular-nums">{formatCurrency(r.amount, currency)}</span>
                         {isPending && (
                           <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning">
                             Scheduled
@@ -432,7 +432,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'su
   return (
     <div className="rounded-lg bg-surface-alt p-3">
       <p className="text-[11px] font-medium uppercase tracking-wide text-text-muted">{label}</p>
-      <p className={`mt-1 text-sm font-semibold ${color}`}>{value}</p>
+      <p className={`mt-1 text-sm font-semibold tabular-nums ${color}`}>{value}</p>
     </div>
   )
 }

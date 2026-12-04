@@ -522,7 +522,7 @@ export function SavingsPage() {
                   {/* Progress bar */}
                   <div className="mt-3">
                     <div className="flex items-center justify-between text-xs text-text-muted mb-1">
-                      <span>{formatCurrency(goal.current_amount)} of {formatCurrency(goal.target_amount)} saved</span>
+                      <span className="tabular-nums">{formatCurrency(goal.current_amount)} of {formatCurrency(goal.target_amount)} saved</span>
                       <span>{percentage.toFixed(0)}%</span>
                     </div>
                     <div className="h-2 overflow-hidden rounded-full bg-surface-alt">

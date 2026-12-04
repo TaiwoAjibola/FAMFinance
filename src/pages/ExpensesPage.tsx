@@ -772,7 +772,7 @@ export function ExpensesPage() {
                               <span className="rounded-full bg-surface-alt px-2 py-0.5 text-[11px] capitalize text-text-muted">{c.source.replace('_', ' ')}</span>
                               {c.notes?.toLowerCase().includes('possible duplicate') && <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[11px] text-warning">Possible duplicate</span>}
                             </div>
-                            <p className="mt-1 text-sm text-text-muted">
+                            <p className="mt-1 text-sm tabular-nums text-text-muted">
                               {formatCurrency(c.amount, c.currency)} · {c.date} · {getAccountName(c.account_id)} · {getCategoryName(c.category_id)}
                             </p>
                             {c.notes && <p className="mt-1 text-xs text-text-light">{c.notes}</p>}
@@ -902,7 +902,7 @@ export function ExpensesPage() {
                     <Td><p className="font-medium">{tx.description}</p>{tx.notes && <p className="text-xs text-text-muted">{tx.notes}</p>}</Td>
                     <Td className="text-text-muted">{getCategoryName(tx.category_id)}</Td>
                     <Td className="text-text-muted">{getAccountName(tx.account_id)}</Td>
-                    <Td align="right"><span className="font-semibold text-danger">−{formatCurrency(tx.amount, currencyByAccount.get(tx.account_id))}</span></Td>
+                    <Td align="right"><span className="font-semibold tabular-nums text-danger">−{formatCurrency(tx.amount, currencyByAccount.get(tx.account_id))}</span></Td>
                     <Td className="text-text-muted">{tx.date}</Td>
                   </tr>
                 ))
@@ -1104,7 +1104,7 @@ export function ExpensesPage() {
                       <div className="min-w-0 flex-1 text-sm">
                         <div className="flex flex-wrap justify-between gap-2">
                           <span className="font-medium text-text">{r.description}</span>
-                          <span className="font-semibold text-danger">-{formatCurrency(r.amount, currencyByAccount.get(importAccountId) || DEFAULT_CURRENCY)}</span>
+                          <span className="font-semibold tabular-nums text-danger">-{formatCurrency(r.amount, currencyByAccount.get(importAccountId) || DEFAULT_CURRENCY)}</span>
                         </div>
                         <p className="text-xs text-text-muted">{r.date}</p>
                         {r.duplicateOf && (

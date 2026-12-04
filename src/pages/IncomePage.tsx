@@ -814,7 +814,7 @@ export function IncomePage() {
                   {showProgress && income.status !== 'cancelled' && (
                     <div className="mt-3">
                       <div className="flex items-center justify-between text-xs text-text-muted mb-1">
-                        <span>{formatCurrency(received)} of {formatCurrency(income.amount)} received</span>
+                        <span className="tabular-nums">{formatCurrency(received)} of {formatCurrency(income.amount)} received</span>
                         <span>{Math.round(progress)}%</span>
                       </div>
                       <div className="h-1.5 rounded-full bg-surface-alt overflow-hidden">

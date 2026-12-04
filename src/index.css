@@ -21,7 +21,7 @@
   --color-text-light: #94A3B8;
   --color-border: #E2E8F0;
   --color-border-light: #F1F5F9;
-  --font-sans: 'Julius Sans One', system-ui, sans-serif;
+  --font-sans: 'Josefin Slab', system-ui, sans-serif;
   --font-num: 'Press Start 2P', 'Courier New', monospace;
   --radius-sm: 0.375rem;
   --radius-md: 0.5rem;
@@ -34,6 +34,18 @@
     border-color: var(--color-border);
   }
 
+  /* Headings get a real weight (Tailwind preflight resets them to inherit,
+     which rendered most headings at the thin body weight) — 600 keeps the
+     type readable without drifting into a light face. */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-weight: 600;
+  }
+
   body {
     background-color: var(--color-background);
     color: var(--color-text);
@@ -43,7 +55,7 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Numbers use a pixel display face (Press Start 2P) and stay tabular so
+  /* Numbers use the pixel display face (Press Start 2P) and stay tabular so
      digits never shift as values change. */
   .tabular-nums {
     font-family: var(--font-num);
@@ -313,10 +325,12 @@
 }
 
 @utility stat-value {
+  font-family: var(--font-num);
   font-size: 1.5rem;
-  font-weight: 700;
+  font-weight: 400;
   letter-spacing: -0.025em;
-  line-height: 1;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (min-width: 640px) {

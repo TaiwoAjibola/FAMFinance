@@ -69,7 +69,7 @@ export function EnvelopeNote({ householdId, month, kind, noun }: EnvelopeNotePro
           <Icon className="h-4 w-4" />
         </span>
         <div>
-          <p className="text-sm font-medium text-text">
+          <p className="text-sm font-medium tabular-nums text-text">
             {formatCurrency(summary.planned)} set aside for {noun} this month
           </p>
           <p className="text-xs text-text-muted">

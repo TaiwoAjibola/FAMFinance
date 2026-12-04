@@ -173,7 +173,7 @@ export function HistoryPage() {
                     </div>
                   </div>
                   <div className="text-right">
-                    <p className={`text-sm font-semibold ${getTypeColor(tx.type)}`}>
+                    <p className={`text-sm font-semibold tabular-nums ${getTypeColor(tx.type)}`}>
                       {tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : ''}{formatCurrency(tx.amount)}
                     </p>
                     <p className="text-xs text-text-muted capitalize">{tx.type}</p>
@@ -190,7 +190,7 @@ export function HistoryPage() {
                       </div>
                       <div>
                         <p className="text-text-muted">Amount</p>
-                        <p className="font-medium">{formatCurrency(tx.amount)}</p>
+                        <p className="font-medium tabular-nums">{formatCurrency(tx.amount)}</p>
                       </div>
                       <div>
                         <p className="text-text-muted">From account</p>
