@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, Lightbulb, Loader2, Send, Sparkles } from 'lucide-react'
 import { askInsights, InsightsError, type InsightsResponse } from '@/lib/insights/client'
 import { Modal } from '@/components/ui/Modal'
-import { Mascot } from '@/components/ui/Mascot'
+import { JoeyMascot } from '@/components/ui/JoeyMascot'
+import { useMascot } from '@/contexts/JoeyContext'
 
 const SUGGESTED_QUESTIONS = [
   'Where did most of my money go this month?',
@@ -30,6 +31,21 @@ export function AskFamSheet({ open, onClose }: AskFamSheetProps) {
   const [question, setQuestion] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
   const [loading, setLoading] = useState(false)
+  const { trigger: joeyTrigger, calm: joeyCalm } = useMascot()
+
+  // Joey greets on open, listens while typing, talks while answering.
+  useEffect(() => {
+    if (open) joeyTrigger('wave', { ms: 0 })
+    else joeyCalm()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  const onQuestionChange = (value: string) => {
+    setQuestion(value)
+    if (loading) return
+    if (value.trim()) joeyTrigger('aiListen', { ms: 0 })
+    else joeyTrigger('wave', { ms: 0 })
+  }
 
   const ask = async (text: string) => {
     const q = text.trim()
@@ -37,7 +53,9 @@ export function AskFamSheet({ open, onClose }: AskFamSheetProps) {
 
     setQuestion('')
     setLoading(true)
+    joeyTrigger('aiTalk', { ms: 0 })
     setTurns((current) => [...current, { question: q }])
+    let failed = false
 
     try {
       const result = await askInsights(q)
@@ -47,6 +65,7 @@ export function AskFamSheet({ open, onClose }: AskFamSheetProps) {
         )
       )
     } catch (err) {
+      failed = true
       const message =
         err instanceof InsightsError ? err.message : 'Something went wrong. Try again.'
       setTurns((current) =>
@@ -56,6 +75,8 @@ export function AskFamSheet({ open, onClose }: AskFamSheetProps) {
       )
     } finally {
       setLoading(false)
+      if (failed) joeyTrigger('expense')
+      else joeyCalm()
     }
   }
 
@@ -77,7 +98,7 @@ export function AskFamSheet({ open, onClose }: AskFamSheetProps) {
           <input
             type="text"
             value={question}
-            onChange={(e) => setQuestion(e.target.value)}
+            onChange={(e) => onQuestionChange(e.target.value)}
             maxLength={500}
             className="input-field"
             placeholder="Ask about your money…"
@@ -97,7 +118,7 @@ export function AskFamSheet({ open, onClose }: AskFamSheetProps) {
       <div className="space-y-4">
         {turns.length === 0 && (
           <div className="flex flex-col items-center px-2 py-2 text-center">
-            <Mascot pose="hello" size={132} decorative motion="enter" />
+            <JoeyMascot size={132} decorative eager />
             <p className="mt-1 text-sm font-medium text-text">Hi, I'm Fam.</p>
             <p className="mt-1 max-w-sm text-xs text-text-muted">
               Ask me where your money went, what is left, or what needs attention. I only use
@@ -129,7 +150,7 @@ export function AskFamSheet({ open, onClose }: AskFamSheetProps) {
             {!turn.result && !turn.error && (
               <div className="flex items-start gap-2">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-cta/10">
-                  <Mascot pose="proud" size={26} decorative />
+                  <JoeyMascot state="aiTalk" size={28} decorative tilt={false} coins={false} />
                 </span>
                 <div className="flex items-center gap-2 rounded-2xl rounded-tl-sm bg-surface-alt px-3 py-2 text-sm text-text-muted">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -141,7 +162,7 @@ export function AskFamSheet({ open, onClose }: AskFamSheetProps) {
             {turn.error && (
               <div className="flex items-start gap-2">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-cta/10">
-                  <Mascot pose="steaming" size={26} decorative motion="warn" />
+                  <JoeyMascot state="expense" size={28} decorative tilt={false} coins={false} />
                 </span>
                 <div className="flex items-start gap-2 rounded-2xl rounded-tl-sm bg-danger/10 px-3 py-2 text-sm text-danger">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -153,7 +174,7 @@ export function AskFamSheet({ open, onClose }: AskFamSheetProps) {
             {turn.result && (
               <div className="flex items-start gap-2">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-cta/10">
-                  <Mascot pose="proud" size={26} decorative />
+                  <JoeyMascot state="budget" size={28} decorative tilt={false} coins={false} />
                 </span>
                 <div className="max-w-[85%] space-y-3 rounded-2xl rounded-tl-sm bg-surface-alt px-3 py-2.5 text-sm text-text">
                   <p className="leading-relaxed">

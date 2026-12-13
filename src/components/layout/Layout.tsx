@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
 import { useFinanceActions } from '@/contexts/FinanceActionsContext'
 import { Mascot } from '@/components/ui/Mascot'
+import { JoeyMascot } from '@/components/ui/JoeyMascot'
 import { AskFamSheet } from '@/components/finance/AskFamSheet'
 import {
   LayoutDashboard,
@@ -247,6 +248,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <div className="container-app py-4 pb-24 sm:py-6 lg:py-8 lg:pb-8">{children}</div>
       </main>
 
+      {/* Joey companion — reacts globally via useMascot() triggers from
+          income/expense/account/budget/savings/debt/chat actions. */}
+      <div
+        aria-hidden
+        className="pointer-events-none fixed bottom-[7.5rem] right-2 z-30 origin-bottom-right scale-[0.62] sm:bottom-36 sm:right-4 sm:scale-90 lg:bottom-24 lg:right-8 lg:scale-100"
+      >
+        <JoeyMascot size={88} decorative />
+      </div>
+
       {/* Floating assistant — no dedicated AI page needed. */}
       <button
         type="button"
@@ -255,7 +265,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         aria-label="Ask Fam"
       >
         <span className="flex h-10 w-10 items-center justify-center rounded-full bg-cta/10">
-          <Mascot pose="hello" size={30} decorative />
+          <JoeyMascot size={34} decorative tilt={false} coins={false} />
         </span>
         <span className="text-sm font-semibold text-text">Ask Fam</span>
       </button>

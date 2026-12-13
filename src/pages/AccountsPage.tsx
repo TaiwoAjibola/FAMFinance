@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useHousehold } from '@/contexts/HouseholdContext'
+import { useMascot } from '@/contexts/JoeyContext'
 import { formatCurrency } from '@/lib/utils'
 import { DEFAULT_CURRENCY, currencyOptions, getCurrency, groupByCurrency } from '@/lib/currency'
 import { Layout } from '@/components/layout/Layout'
@@ -25,6 +26,7 @@ const ACCOUNT_COLORS: Record<string, string> = {
 
 export function AccountsPage() {
   const { household } = useHousehold()
+  const { trigger: joeyTrigger } = useMascot()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
@@ -90,6 +92,7 @@ export function AccountsPage() {
     })
     setShowForm(false)
     setEditingAccount(null)
+    if (!editingAccount) joeyTrigger('account')
     await fetchAccounts()
     setSaving(false)
   }

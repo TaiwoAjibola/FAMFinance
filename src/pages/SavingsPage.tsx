@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
+import { useMascot } from '@/contexts/JoeyContext'
 import { formatCurrency, getCurrentMonth } from '@/lib/utils'
 import { Layout } from '@/components/layout/Layout'
 import { EnvelopeNote } from '@/components/finance/EnvelopeNote'
@@ -14,6 +15,7 @@ import type { SavingsGoal, Account } from '@/types'
 export function SavingsPage() {
   const { user } = useAuth()
   const { household } = useHousehold()
+  const { trigger: joeyTrigger } = useMascot()
   const [goals, setGoals] = useState<SavingsGoal[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [loading, setLoading] = useState(true)
@@ -182,6 +184,11 @@ export function SavingsPage() {
     setContributionForm({ amount: '', date: new Date().toISOString().split('T')[0], notes: '', from_account_id: '' })
     setContributionGoal(null)
     setContributing(false)
+    // Joey milestone: coins in the pouch for a save, full celebration when
+    // the goal is reached, card-dip when money comes back out.
+    if (!isContribution) joeyTrigger('expense')
+    else if (newAmount >= contributionGoal.target_amount && contributionGoal.target_amount > 0) joeyTrigger('celebrate')
+    else joeyTrigger('income')
     await fetchData()
   }
 

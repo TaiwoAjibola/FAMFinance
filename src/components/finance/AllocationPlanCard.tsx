@@ -31,6 +31,7 @@ import {
 import type { AllocationKind, AllocationLine } from '@/types'
 import { Modal } from '@/components/ui/Modal'
 import { Mascot } from '@/components/ui/Mascot'
+import { useMascot } from '@/contexts/JoeyContext'
 
 const KIND_ICONS: Record<AllocationKind, LucideIcon> = {
   spending: Wallet,
@@ -73,6 +74,7 @@ export function AllocationPlanCard({
   compact = false,
   hideWhenEmpty = false,
 }: AllocationPlanCardProps) {
+  const { trigger: joeyTrigger } = useMascot()
   const [lines, setLines] = useState<AllocationLine[]>([])
   const [loading, setLoading] = useState(true)
   const [editorOpen, setEditorOpen] = useState(false)
@@ -156,6 +158,7 @@ export function AllocationPlanCard({
     setLines(result.lines)
     setEditorOpen(false)
     setJustSaved(true)
+    joeyTrigger('budget')
     onChanged?.()
   }
 

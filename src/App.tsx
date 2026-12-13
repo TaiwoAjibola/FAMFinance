@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from '@/contexts/AuthContext'
 import { HouseholdProvider, useHousehold } from '@/contexts/HouseholdContext'
 import { FinanceActionsProvider } from '@/contexts/FinanceActionsContext'
 import { MascotProvider } from '@/contexts/MascotContext'
+import { JoeyProvider } from '@/contexts/JoeyContext'
 import { OnboardingProvider } from '@/contexts/OnboardingContext'
 import { LoginPage } from '@/pages/LoginPage'
 import { SignUpPage } from '@/pages/SignUpPage'
@@ -112,13 +113,15 @@ function App() {
     <BrowserRouter>
       <AuthProvider>
         <HouseholdProvider>
-          <FinanceActionsProvider>
-            <MascotProvider>
-              <OnboardingProvider>
-                <AppRoutes />
-              </OnboardingProvider>
-            </MascotProvider>
-          </FinanceActionsProvider>
+          <JoeyProvider>
+            <FinanceActionsProvider>
+              <MascotProvider>
+                <OnboardingProvider>
+                  <AppRoutes />
+                </OnboardingProvider>
+              </MascotProvider>
+            </FinanceActionsProvider>
+          </JoeyProvider>
         </HouseholdProvider>
       </AuthProvider>
     </BrowserRouter>

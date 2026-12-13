@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
+import { useMascot } from '@/contexts/JoeyContext'
 import { formatCurrency, getCurrentMonth } from '@/lib/utils'
 import { Layout } from '@/components/layout/Layout'
 import { IconButton } from '@/components/ui/IconButton'
@@ -27,6 +28,7 @@ const STATUS_ICONS: Record<string, React.ReactNode> = {
 export function PlannedExpensesPage() {
   const { user } = useAuth()
   const { household } = useHousehold()
+  const { trigger: joeyTrigger } = useMascot()
   const [expenses, setExpenses] = useState<(PlannedExpense & { installment_plan?: InstallmentPlan })[]>([])
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
@@ -157,6 +159,7 @@ export function PlannedExpensesPage() {
     setForm({ title: '', amount: '', target_month: getCurrentMonth(), due_date: '', priority: 'medium', notes: '', is_installment: false, num_installments: '' })
     setShowForm(false)
     setEditingExpense(null)
+    if (!editingExpense) joeyTrigger('budget')
     await fetchExpenses()
     setSaving(false)
   }
