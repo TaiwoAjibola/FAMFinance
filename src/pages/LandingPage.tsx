@@ -234,7 +234,7 @@ export function LandingPage() {
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Private · Simple · Family</p>
             <h1 className="mt-4 text-4xl font-bold leading-tight text-white sm:text-6xl">
-              Your household's money, <span className="text-accent">clearly in view.</span>
+              Your household's money, <span className="italic text-accent">clearly in view.</span>
             </h1>
             <p className="mt-6 max-w-xl text-base leading-relaxed text-text-light sm:text-lg">
               FamFinance turns your family's cash into a plan you can actually follow: money in,
