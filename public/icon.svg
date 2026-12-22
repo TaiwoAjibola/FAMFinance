@@ -4,17 +4,13 @@
       <stop offset="0%" style="stop-color:#0F172A;stop-opacity:1" />
       <stop offset="100%" style="stop-color:#1E293B;stop-opacity:1" />
     </linearGradient>
-    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" style="stop-color:#F59E0B;stop-opacity:1" />
-      <stop offset="100%" style="stop-color:#D97706;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#FBBF24;stop-opacity:1" />
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="64" fill="url(#bg)"/>
-  <circle cx="256" cy="200" r="80" fill="none" stroke="url(#gold)" stroke-width="6"/>
-  <path d="M256 140 L256 260 M196 200 L316 200" stroke="url(#gold)" stroke-width="6" stroke-linecap="round"/>
-  <path d="M256 300 Q256 360 340 380" stroke="url(#gold)" stroke-width="6" fill="none" stroke-linecap="round"/>
-  <path d="M256 300 Q256 360 172 380" stroke="url(#gold)" stroke-width="6" fill="none" stroke-linecap="round"/>
-  <circle cx="340" cy="380" r="12" fill="url(#gold)"/>
-  <circle cx="172" cy="380" r="12" fill="url(#gold)"/>
-  <text x="256" y="460" font-family="system-ui, sans-serif" font-size="28" font-weight="bold" fill="#F59E0B" text-anchor="middle">FamFinance</text>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <path d="M186 392 L186 120 L352 120 L352 178 L240 178 L240 392 Z" fill="#FFFFFF"/>
+  <rect x="178" y="244" width="142" height="54" rx="4" fill="url(#gold)"/>
+  <rect x="172" y="378" width="96" height="14" rx="3" fill="#FFFFFF" opacity="0.92"/>
 </svg>

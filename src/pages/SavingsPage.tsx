@@ -2,12 +2,10 @@ import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
-import { useMascot } from '@/contexts/JoeyContext'
 import { formatCurrency, getCurrentMonth } from '@/lib/utils'
 import { Layout } from '@/components/layout/Layout'
 import { EnvelopeNote } from '@/components/finance/EnvelopeNote'
 import { Modal, ModalFormFooter } from '@/components/ui/Modal'
-import { Mascot } from '@/components/ui/Mascot'
 import { IconButton } from '@/components/ui/IconButton'
 import { Plus, PiggyBank, Target, Pencil, Trash2, Wallet, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react'
 import type { SavingsGoal, Account } from '@/types'
@@ -15,7 +13,6 @@ import type { SavingsGoal, Account } from '@/types'
 export function SavingsPage() {
   const { user } = useAuth()
   const { household } = useHousehold()
-  const { trigger: joeyTrigger } = useMascot()
   const [goals, setGoals] = useState<SavingsGoal[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [loading, setLoading] = useState(true)
@@ -184,11 +181,6 @@ export function SavingsPage() {
     setContributionForm({ amount: '', date: new Date().toISOString().split('T')[0], notes: '', from_account_id: '' })
     setContributionGoal(null)
     setContributing(false)
-    // Joey milestone: coins in the pouch for a save, full celebration when
-    // the goal is reached, card-dip when money comes back out.
-    if (!isContribution) joeyTrigger('expense')
-    else if (newAmount >= contributionGoal.target_amount && contributionGoal.target_amount > 0) joeyTrigger('celebrate')
-    else joeyTrigger('income')
     await fetchData()
   }
 
@@ -454,7 +446,7 @@ export function SavingsPage() {
           </div>
         ) : goals.length === 0 ? (
           <div className="card py-12 text-center">
-            <Mascot pose="presenting" size={96} decorative motion="enter" className="mx-auto block" />
+            <PiggyBank className="mx-auto h-10 w-10 text-text-light" aria-hidden />
             <p className="mt-3 text-sm text-text-muted">No savings goals yet</p>
             <button onClick={() => setShowForm(true)} className="btn-primary mt-4">
               <Plus className="h-4 w-4" />

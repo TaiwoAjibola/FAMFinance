@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
-import { useMascot } from '@/contexts/JoeyContext'
 import { formatCurrency, getCurrentMonth } from '@/lib/utils'
 import { Layout } from '@/components/layout/Layout'
 import { IconButton } from '@/components/ui/IconButton'
@@ -32,7 +31,6 @@ type IncomeStatus = 'expected' | 'partially_received' | 'received' | 'cancelled'
 export function IncomePage() {
   const { user } = useAuth()
   const { household } = useHousehold()
-  const { trigger: joeyTrigger } = useMascot()
   const { version } = useFinanceActions()
   const [incomes, setIncomes] = useState<Transaction[]>([])
   const [receipts, setReceipts] = useState<Transaction[]>([])
@@ -233,7 +231,6 @@ export function IncomePage() {
     setReceivingIncome(null)
     setReceiveForm({ amount: '', account_id: '', date: new Date().toISOString().split('T')[0], notes: '' })
     setReceiving(false)
-    joeyTrigger(newStatus === 'received' ? 'celebrate' : 'income')
     await fetchData()
   }
 
@@ -274,7 +271,6 @@ export function IncomePage() {
       notes: '',
     })
     setShowExtraForm(false)
-    joeyTrigger('income')
     await fetchData()
   }
 

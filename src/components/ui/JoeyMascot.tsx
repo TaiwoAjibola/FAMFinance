@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { clsx } from 'clsx'
 import { getJoeySrc, type JoeyState } from '@/assets/joey'
-import { useJoeyOptional } from '@/contexts/JoeyContext'
 
 export type { JoeyState }
 
@@ -45,7 +44,6 @@ interface CoinSpec {
 }
 
 function buildCoins(seed: number): CoinSpec[] {
-  // Deterministic-ish per burst so particles replay fresh on each trigger.
   let s = seed * 7919 + 13
   const rand = () => {
     s = (s * 1103515245 + 12345) & 0x7fffffff
@@ -62,8 +60,13 @@ function buildCoins(seed: number): CoinSpec[] {
 }
 
 interface JoeyMascotProps {
-  /** Override the global state (e.g. landing page section poses). */
+  /** Which Joey to show. Purely presentational — the parent owns the state. */
   state?: JoeyState
+  /**
+   * Increment to replay the squash-pop and coin burst without changing pose
+   * (e.g. tapping Joey to greet). Any change triggers a fresh pop.
+   */
+  burst?: number
   /** Rendered height in pixels. */
   size?: number
   className?: string
@@ -72,31 +75,33 @@ interface JoeyMascotProps {
   tilt?: boolean
   /** Gold-coin burst on income/celebrate. Defaults to on. */
   coins?: boolean
-  /** Load eagerly (hero). */
+  /** Load eagerly. */
   eager?: boolean
+  onTap?: () => void
 }
 
 /**
- * Joey the kangaroo, alive. Three transform layers keep the physics honest
- * at 60fps (transform/opacity only, GPU-composited):
+ * Joey the kangaroo, alive — and deliberately scoped to the Ask Fam chat.
+ * Three transform layers keep the physics honest at 60fps (transform/opacity
+ * only, GPU-composited):
  *   outer  — cursor tilt (rAF-lerped, applied via ref, never re-renders)
  *   middle — volume-preserving squash-and-stretch pop on every state change
- *   inner  — per-state loop (breathe, walk bob, celebrate hop, ...)
+ *   inner  — per-state loop (breathe, listen lean-in, talk bounce, ...)
  * The artwork is transparent WebP, so Joey sits on any surface with no box.
+ * State is owned by the parent (AskFamSheet) — there is no global mascot
+ * provider, and Joey appears nowhere else in the product.
  */
 export function JoeyMascot({
-  state: stateProp,
+  state = 'idle',
+  burst = 0,
   size = 120,
   className,
   decorative = false,
   tilt,
   coins = true,
   eager = false,
+  onTap,
 }: JoeyMascotProps) {
-  const joey = useJoeyOptional()
-  const state: JoeyState = stateProp ?? joey?.state ?? 'idle'
-  const burst = stateProp ? 0 : (joey?.burst ?? 0)
-
   const tiltEnabled = tilt ?? size >= 96
   const tiltRef = useRef<HTMLDivElement>(null)
   const target = useRef({ x: 0, y: 0 })
@@ -104,15 +109,15 @@ export function JoeyMascot({
 
   const [popKey, setPopKey] = useState(0)
   const prevState = useRef(state)
+  const prevBurst = useRef(burst)
   useEffect(() => {
-    if (prevState.current !== state || burst > 0) {
+    if (prevState.current !== state || prevBurst.current !== burst) {
       prevState.current = state
+      prevBurst.current = burst
       setPopKey((k) => k + 1)
     }
   }, [state, burst])
 
-  // Cursor tilt: track the pointer, lerp toward it in rAF. Direct style
-  // writes keep React out of the 60fps path entirely.
   useEffect(() => {
     if (!tiltEnabled) return
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -157,12 +162,8 @@ export function JoeyMascot({
 
   if (!src) return null
 
-  return (
-    <div
-      className={clsx('relative select-none', className)}
-      style={{ height: size, width: size }}
-      aria-hidden={decorative || undefined}
-    >
+  const inner = (
+    <>
       <div ref={tiltRef} className="h-full w-full will-change-transform">
         <div key={popKey} className={clsx('h-full w-full', popKey > 0 && 'joey-pop')}>
           <div className={clsx('h-full w-full', STATE_ANIMATION[state])}>
@@ -198,6 +199,30 @@ export function JoeyMascot({
           }
         />
       ))}
+    </>
+  )
+
+  if (onTap) {
+    return (
+      <button
+        type="button"
+        onClick={onTap}
+        aria-label="Say hi to Joey"
+        className={clsx('relative cursor-pointer select-none rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-cta', className)}
+        style={{ height: size, width: size }}
+      >
+        {inner}
+      </button>
+    )
+  }
+
+  return (
+    <div
+      className={clsx('relative select-none', className)}
+      style={{ height: size, width: size }}
+      aria-hidden={decorative || undefined}
+    >
+      {inner}
     </div>
   )
 }

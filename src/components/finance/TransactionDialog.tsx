@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { CheckCircle2, Loader2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
@@ -11,8 +11,6 @@ import type { Account, Category } from '@/types'
 import { Modal } from '@/components/ui/Modal'
 import { CategoryPicker } from '@/components/ui/CategoryPicker'
 import { CategoryIcon } from '@/components/ui/CategoryIcon'
-import { JoeyMascot } from '@/components/ui/JoeyMascot'
-import { useMascot, type JoeyState } from '@/contexts/JoeyContext'
 
 const COPY: Record<TransactionKind, { title: string; description: string; cta: string }> = {
   income: {
@@ -68,25 +66,6 @@ export function TransactionDialog({
 
   const copy = COPY[kind]
   const categoryKind = kind === 'income' ? 'income' : 'expense'
-
-  // Joey reacts to the money movement: pose while the form is open, coins /
-  // card moment when it saves. `savedRef` keeps the closing cleanup from
-  // cutting the celebration short.
-  const { trigger: joeyTrigger, calm: joeyCalm } = useMascot()
-  const savedRef = useRef(false)
-  const joeyStateForKind: JoeyState = kind === 'income' ? 'income' : kind === 'expense' ? 'expense' : 'account'
-  useEffect(() => {
-    if (!open) {
-      savedRef.current = false
-      return
-    }
-    savedRef.current = false
-    joeyTrigger(joeyStateForKind, { ms: 0 })
-    return () => {
-      if (!savedRef.current) joeyCalm()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, kind])
 
   useEffect(() => {
     if (!open || !household) return
@@ -218,8 +197,6 @@ export function TransactionDialog({
             } on ${date}.`,
     })
     onSaved()
-    savedRef.current = true
-    joeyTrigger(joeyStateForKind)
     window.setTimeout(() => onClose(), 1400)
   }
 
@@ -244,7 +221,7 @@ export function TransactionDialog({
     <Modal open={open} title={copy.title} description={copy.description} onClose={onClose} footer={footer} size="lg">
       {saved ? (
         <div className="flex flex-col items-center py-6 text-center">
-          <JoeyMascot state={joeyStateForKind} size={84} decorative tilt={false} />
+          <CheckCircle2 className="h-10 w-10 text-success" aria-hidden />
           <p className="mt-3 text-sm font-medium text-text">Saved</p>
           <p className="mt-1 text-sm text-text-muted">{saved.summary}</p>
         </div>

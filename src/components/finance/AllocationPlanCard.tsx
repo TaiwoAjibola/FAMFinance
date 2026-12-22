@@ -8,6 +8,7 @@ import {
   Plus,
   Shield,
   Sparkles,
+  CheckCircle2,
   Tag,
   Trash2,
   Users,
@@ -30,8 +31,6 @@ import {
 } from '@/lib/allocation'
 import type { AllocationKind, AllocationLine } from '@/types'
 import { Modal } from '@/components/ui/Modal'
-import { Mascot } from '@/components/ui/Mascot'
-import { useMascot } from '@/contexts/JoeyContext'
 
 const KIND_ICONS: Record<AllocationKind, LucideIcon> = {
   spending: Wallet,
@@ -59,7 +58,7 @@ interface AllocationPlanCardProps {
   /** Money still expected this month. Included in the plan total. */
   expectedIncome: number
   onChanged?: () => void
-  /** Hides the mascot when the card is used in a dense layout. */
+  /** Dense layout variant (kept for call-site compatibility). */
   compact?: boolean
   /** Do not render anything until a plan exists. */
   hideWhenEmpty?: boolean
@@ -71,10 +70,9 @@ export function AllocationPlanCard({
   receivedIncome,
   expectedIncome,
   onChanged,
-  compact = false,
+  compact: _compact = false,
   hideWhenEmpty = false,
 }: AllocationPlanCardProps) {
-  const { trigger: joeyTrigger } = useMascot()
   const [lines, setLines] = useState<AllocationLine[]>([])
   const [loading, setLoading] = useState(true)
   const [editorOpen, setEditorOpen] = useState(false)
@@ -158,7 +156,6 @@ export function AllocationPlanCard({
     setLines(result.lines)
     setEditorOpen(false)
     setJustSaved(true)
-    joeyTrigger('budget')
     onChanged?.()
   }
 
@@ -166,12 +163,9 @@ export function AllocationPlanCard({
 
   return (
     <>
-      <section className="card">
+      <section className="card" data-compact={_compact || undefined}>
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
-            {!compact && (
-              <Mascot pose="presenting" size={64} decorative className="-mt-3 hidden shrink-0 sm:block" />
-            )}
             <div className="min-w-0">
               <h2 className="text-base font-semibold text-text">Where your money goes</h2>
               <p className="text-sm text-text-muted">
@@ -187,7 +181,7 @@ export function AllocationPlanCard({
 
         {justSaved && lines.length > 0 && (
           <div className="mt-3 flex items-center gap-2 rounded-xl border border-success/20 bg-success/5 px-3 py-2">
-            <Mascot pose="thumbs-up" size={34} decorative motion="celebrate" />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden />
             <p className="text-xs font-medium text-success">
               Plan saved. Every naira has a job.
             </p>
@@ -200,7 +194,6 @@ export function AllocationPlanCard({
           </div>
         ) : lines.length === 0 ? (
           <div className="mt-4 flex flex-col items-center gap-2 rounded-xl bg-surface-alt px-4 py-6 text-center">
-            <Mascot pose="presenting" size={96} decorative motion="enter" />
             <p className="text-sm font-medium text-text">No plan for this month yet</p>
             <p className="max-w-sm text-xs text-text-muted">
               Start with a template like 50/30/20, or build your own buckets. It takes less than a minute.

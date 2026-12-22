@@ -4,7 +4,6 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
 import { useFinanceActions } from '@/contexts/FinanceActionsContext'
-import { useMascot } from '@/contexts/JoeyContext'
 import { formatCurrency, getCurrentMonth } from '@/lib/utils'
 import { DEFAULT_CURRENCY, getCurrency, groupByCurrency } from '@/lib/currency'
 import { suggestCategory } from '@/lib/categories'
@@ -68,7 +67,6 @@ export function ExpensesPage() {
   const { user } = useAuth()
   const { household } = useHousehold()
   const { version, notifyDataChanged, openTransaction } = useFinanceActions()
-  const { trigger: joeyTrigger } = useMascot()
 
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [captures, setCaptures] = useState<ExpenseCapture[]>([])
@@ -629,7 +627,6 @@ export function ExpensesPage() {
       setShowImport(false)
       setImportRows([])
       setImportRawRows([])
-      joeyTrigger('expense')
       await fetchData()
     } catch (e) {
       setImportError(e instanceof Error ? e.message : 'Could not import rows.')

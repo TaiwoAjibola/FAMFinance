@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Wordmark } from '@/components/ui/Wordmark'
 import { useNavigate, Navigate } from 'react-router-dom'
 import { useHousehold } from '@/contexts/HouseholdContext'
 import { useAuth } from '@/contexts/AuthContext'
@@ -64,7 +65,7 @@ export function SetupPage() {
       <div className="flex min-h-screen items-center justify-center bg-primary p-4">
         <div className="w-full max-w-md">
           <div className="mb-8 text-center">
-            <h1 className="text-3xl font-bold text-white">FamFinance</h1>
+            <Wordmark size="lg" tone="dark" />
             <p className="mt-2 text-text-light">You're invited!</p>
           </div>
           <div className="card text-center">
@@ -154,7 +155,7 @@ export function SetupPage() {
     <div className="flex min-h-screen items-center justify-center bg-primary p-4">
       <div className="w-full max-w-md">
         <div className="mb-8 text-center">
-          <h1 className="text-3xl font-bold text-white">FamFinance</h1>
+          <Wordmark size="lg" tone="dark" />
           <p className="mt-2 text-text-light">Set up your household</p>
         </div>
 

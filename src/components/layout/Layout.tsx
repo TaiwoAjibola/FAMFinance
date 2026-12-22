@@ -3,8 +3,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
 import { useFinanceActions } from '@/contexts/FinanceActionsContext'
-import { Mascot } from '@/components/ui/Mascot'
-import { JoeyMascot } from '@/components/ui/JoeyMascot'
+import { Wordmark } from '@/components/ui/Wordmark'
+import { Sparkles } from 'lucide-react'
 import { AskFamSheet } from '@/components/finance/AskFamSheet'
 import {
   LayoutDashboard,
@@ -71,9 +71,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         >
           {sidebarOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
-        <Link to="/" className="flex items-center gap-1.5 text-lg font-bold text-primary">
-          <Mascot pose="proud" size={28} decorative />
-          FamFinance
+        <Link to="/" aria-label="FamFinance home">
+          <Wordmark size="sm" tone="light" />
         </Link>
         <div className="relative">
           <button
@@ -136,9 +135,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         } lg:translate-x-0`}
       >
         <div className="flex h-14 items-center border-b border-border px-4">
-          <Link to="/" className="flex items-center gap-2 text-lg font-bold text-primary">
-            <Mascot pose="proud" size={30} decorative />
-            FamFinance
+          <Link to="/" aria-label="FamFinance home">
+            <Wordmark size="md" tone="light" />
           </Link>
         </div>
 
@@ -248,25 +246,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <div className="container-app py-4 pb-24 sm:py-6 lg:py-8 lg:pb-8">{children}</div>
       </main>
 
-      {/* Joey companion — reacts globally via useMascot() triggers from
-          income/expense/account/budget/savings/debt/chat actions. */}
-      <div
-        aria-hidden
-        className="pointer-events-none fixed bottom-[7.5rem] right-2 z-30 origin-bottom-right scale-[0.62] sm:bottom-36 sm:right-4 sm:scale-90 lg:bottom-24 lg:right-8 lg:scale-100"
-      >
-        <JoeyMascot size={88} decorative />
-      </div>
-
-      {/* Floating assistant — no dedicated AI page needed. */}
+      {/* Floating assistant — no dedicated AI page needed. Joey lives
+          inside the chat itself, not in the app shell. */}
       <button
         type="button"
         onClick={() => setAskOpen(true)}
-        className="fixed bottom-24 right-4 z-30 flex items-center gap-2 rounded-full border border-border bg-surface py-1.5 pl-1.5 pr-3 shadow-lg transition-transform hover:-translate-y-0.5 hover:bg-surface-alt cursor-pointer lg:bottom-6 lg:right-6"
+        className="fixed bottom-24 right-4 z-30 flex items-center gap-2 rounded-full border border-border bg-surface py-2 pl-2.5 pr-3.5 shadow-lg transition-transform hover:-translate-y-0.5 hover:bg-surface-alt cursor-pointer lg:bottom-6 lg:right-6"
         aria-label="Ask Fam"
       >
-        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-cta/10">
-          <JoeyMascot size={34} decorative tilt={false} coins={false} />
-        </span>
+        <Sparkles className="h-5 w-5 text-cta" aria-hidden />
         <span className="text-sm font-semibold text-text">Ask Fam</span>
       </button>
 

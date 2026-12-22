@@ -4,7 +4,6 @@ import { Modal } from '@/components/ui/Modal'
 import { DEFAULT_CURRENCY, currencyOptions, getCurrency } from '@/lib/currency'
 import { formatCurrency } from '@/lib/utils'
 import { useFinanceActions } from '@/contexts/FinanceActionsContext'
-import { useMascot } from '@/contexts/JoeyContext'
 import type { CreateFirstAccountInput } from '@/contexts/OnboardingContext'
 import type { AccountType } from '@/types'
 
@@ -35,7 +34,6 @@ export function FirstAccountModal({
   onGoToAccounts,
 }: FirstAccountModalProps) {
   const { openTransaction } = useFinanceActions()
-  const { trigger: joeyTrigger } = useMascot()
   const [step, setStep] = useState<Step>('welcome')
   const [name, setName] = useState('')
   const [type, setType] = useState<AccountType>('bank')
@@ -66,7 +64,6 @@ export function FirstAccountModal({
     })
     setSaving(false)
     if (result.error) setError(result.error)
-    else joeyTrigger('account')
   }
 
   if (step === 'next') {

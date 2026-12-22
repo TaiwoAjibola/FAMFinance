@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
-import { useMascot } from '@/contexts/JoeyContext'
 import { formatCurrency, getCurrentMonth, getMonthLabel, previousMonth, nextMonth } from '@/lib/utils'
 import { reverseTransaction } from '@/lib/transactions'
 import { SUGGESTED_EXPENSE_CATEGORIES, SUGGESTED_INCOME_CATEGORIES } from '@/lib/categories'
@@ -44,7 +43,6 @@ function relationshipLabel(value: string): string {
 export function BudgetPage() {
   const { user } = useAuth()
   const { household } = useHousehold()
-  const { trigger: joeyTrigger } = useMascot()
   const [currentMonth, setCurrentMonth] = useState(getCurrentMonth())
   const [budget, setBudget] = useState<MonthlyBudget | null>(null)
   const [budgetItems, setBudgetItems] = useState<BudgetItem[]>([])
@@ -632,7 +630,6 @@ export function BudgetPage() {
 
     setAddForm({ mode: 'category', category_id: '', custom_name: '', budgeted_amount: '', is_recurring: false, use_percent: false, percent: '' })
     setAddingItem(false)
-    joeyTrigger('budget')
     await fetchData()
     setSaving(false)
   }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { PasscodeInput } from '@/components/PasscodeInput'
+import { Wordmark } from '@/components/ui/Wordmark'
 import { supabase } from '@/lib/supabase'
 
 export function SignUpPage() {
@@ -79,7 +80,7 @@ export function SignUpPage() {
     <div className="flex min-h-screen items-center justify-center bg-primary p-4">
       <div className="w-full max-w-md">
         <div className="mb-8 text-center">
-          <h1 className="text-3xl font-bold text-white">FamFinance</h1>
+          <Wordmark size="lg" tone="dark" />
           <p className="mt-2 text-text-light">
             {inviteToken
               ? `Create your account to join ${inviteHouseholdName || 'the household'}`

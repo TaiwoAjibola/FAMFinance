@@ -3,7 +3,6 @@ import { CalendarClock, HandCoins, History, Loader2, Pencil, Plus, Trash2, Walle
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
-import { useMascot } from '@/contexts/JoeyContext'
 import { DEFAULT_CURRENCY, canTransferBetween, formatCurrency, getCurrency } from '@/lib/currency'
 import { formatDate } from '@/lib/utils'
 import { summariseDebt, todayIso } from '@/lib/debtSchedule'
@@ -40,7 +39,6 @@ export function DebtDetailModal({
 }: DebtDetailModalProps) {
   const { user } = useAuth()
   const { household } = useHousehold()
-  const { trigger: joeyTrigger } = useMascot()
   const [amount, setAmount] = useState('')
   const [accountId, setAccountId] = useState('')
   const [date, setDate] = useState(todayIso())
@@ -151,7 +149,6 @@ export function DebtDetailModal({
     await syncDebtTotals(debt, [...debtRepayments, { amount: value, status: 'paid' } as DebtRepayment])
     setSaving(false)
     resetPaymentForm()
-    joeyTrigger(summary.outstanding - value <= 0 ? 'celebrate' : 'debt')
     onChanged()
   }
 
