@@ -85,7 +85,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <ChevronDown className="h-4 w-4" />
           </button>
           {profileOpen && (
-            <div className="absolute right-0 top-full mt-1 w-56 rounded-xl border border-border bg-surface shadow-lg">
+            <div className="dropdown-enter absolute right-0 top-full mt-1 w-56 rounded-xl border border-border bg-surface shadow-lg">
               <div className="border-b border-border p-3">
                 <p className="text-sm font-medium text-text">{user?.full_name || user?.email}</p>
                 <p className="text-xs text-text-muted">{household?.name}</p>
@@ -130,7 +130,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
       {/* Sidebar */}
       <aside
-        className={`fixed left-0 top-0 z-40 flex h-full w-64 flex-col border-r border-border bg-surface transition-transform duration-200 ${
+        className={`fixed left-0 top-0 z-40 flex h-full w-64 flex-col border-r border-border bg-surface transition-transform duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         } lg:translate-x-0`}
       >
@@ -243,7 +243,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
       {/* Main content */}
       <main className="lg:ml-64">
-        <div className="container-app py-4 pb-24 sm:py-6 lg:py-8 lg:pb-8">{children}</div>
+        <div key={location.pathname} className="page-enter container-app py-4 pb-24 sm:py-6 lg:py-8 lg:pb-8">{children}</div>
       </main>
 
       {/* Floating assistant — no dedicated AI page needed. Joey lives

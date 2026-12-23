@@ -136,7 +136,7 @@ export function MonthFlow() {
           {STEPS.map((s) => (
             <article
               key={s.step}
-              className="relative w-[82vw] max-w-sm shrink-0 snap-center overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-b from-white/[0.06] to-white/[0.02] p-7 lg:w-[25rem] lg:max-w-none"
+              className="relative w-[82vw] max-w-sm shrink-0 snap-center overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-b from-white/[0.06] to-white/[0.02] p-7 transition-transform duration-300 hover:-translate-y-1.5 lg:w-[25rem] lg:max-w-none"
             >
               <span
                 aria-hidden

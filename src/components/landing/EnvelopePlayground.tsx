@@ -120,8 +120,8 @@ export function EnvelopePlayground() {
               </div>
               <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/10" aria-hidden>
                 <div
-                  className={`h-full rounded-full ${env.bar} transition-[width] duration-300 ease-out`}
-                  style={{ width: `${Math.min(100, env.pct)}%` }}
+                  className={`h-full w-full origin-left rounded-full ${env.bar} transition-transform duration-500 [transition-timing-function:cubic-bezier(0.34,1.25,0.64,1)]`}
+                  style={{ transform: `scaleX(${Math.min(1, env.pct / 100)})` }}
                 />
               </div>
               <input
@@ -149,8 +149,8 @@ export function EnvelopePlayground() {
           </div>
           <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/10" aria-hidden>
             <div
-              className="h-full rounded-full bg-danger-light/80 transition-[width] duration-300 ease-out"
-              style={{ width: spendingAlloc > 0 ? `${Math.min(100, (spentClamped / spendingAlloc) * 100)}%` : '0%' }}
+              className="h-full w-full origin-left rounded-full bg-danger-light/80 transition-transform duration-500 [transition-timing-function:cubic-bezier(0.34,1.25,0.64,1)]"
+              style={{ transform: `scaleX(${spendingAlloc > 0 ? Math.min(1, spentClamped / spendingAlloc) : 0})` }}
             />
           </div>
           <input

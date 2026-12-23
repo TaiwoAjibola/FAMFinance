@@ -307,7 +307,7 @@ export function LandingPage() {
           <div
             ref={(el) => { orbRefs.current[0] = el }}
             aria-hidden
-            className="lp-drift absolute -left-40 top-10 h-96 w-96 rounded-full bg-accent/15 blur-3xl will-change-transform"
+            className="absolute -left-40 top-10 h-96 w-96 rounded-full bg-accent/15 blur-3xl will-change-transform"
           />
           <div
             ref={(el) => { orbRefs.current[1] = el }}

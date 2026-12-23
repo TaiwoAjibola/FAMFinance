@@ -105,7 +105,7 @@ export function ChatTheatre() {
     >
       <div ref={scrollRef} className="h-[21rem] space-y-3 overflow-hidden sm:h-[19rem]">
         {SCRIPT.slice(0, shown).map((msg, i) => (
-          <div key={i} className={msg.role === 'user' ? 'flex justify-end' : 'flex items-start gap-2.5'}>
+          <div key={i} className={`ask-turn-enter ${msg.role === 'user' ? 'flex justify-end' : 'flex items-start gap-2.5'}`}>
             {msg.role === 'fam' && (
               <span
                 aria-hidden
@@ -127,7 +127,7 @@ export function ChatTheatre() {
         ))}
 
         {typingRole?.role === 'fam' && (
-          <div className="flex items-start gap-2.5" aria-hidden>
+          <div className="ask-turn-enter flex items-start gap-2.5" aria-hidden>
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cta/25 font-landing text-lg font-bold italic text-cta-light">
               F
             </span>

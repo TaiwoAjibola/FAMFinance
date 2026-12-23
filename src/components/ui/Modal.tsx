@@ -59,7 +59,7 @@ export function Modal({ open, title, description, onClose, children, footer, siz
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
       <div
-        className="absolute inset-0 bg-primary/50 backdrop-blur-[1px]"
+        className="fade-enter absolute inset-0 bg-primary/50 backdrop-blur-[1px]"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -69,7 +69,7 @@ export function Modal({ open, title, description, onClose, children, footer, siz
         aria-modal="true"
         aria-label={title}
         className={cn(
-          'relative flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-surface shadow-xl sm:rounded-2xl',
+          'modal-panel-enter relative flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-surface shadow-xl sm:rounded-2xl',
           size === 'lg' ? 'sm:max-w-2xl' : 'sm:max-w-md'
         )}
       >
