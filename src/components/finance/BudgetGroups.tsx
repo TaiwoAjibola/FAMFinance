@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react'
+import { ArrowRightLeft, ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { formatCurrency } from '@/lib/utils'
 import type { BudgetGroup, BudgetItem, Debt, SavingsGoal } from '@/types'
@@ -18,6 +18,7 @@ interface BudgetGroupsProps {
   onDeleteItem: (item: BudgetItem) => void
   onPayItem: (item: BudgetItem) => void
   onToggleHistory: (item: BudgetItem) => void
+  onMoveItem: (item: BudgetItem, groupId: string | null) => void
   renderHistory: (item: BudgetItem) => React.ReactNode
 }
 
@@ -44,6 +45,7 @@ export function BudgetGroups({
   onDeleteItem,
   onPayItem,
   onToggleHistory,
+  onMoveItem,
   renderHistory,
 }: BudgetGroupsProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
@@ -97,7 +99,7 @@ export function BudgetGroups({
   }
 
   const deleteGroup = async (g: BudgetGroup) => {
-    if (!confirm(`Delete the "${g.name}" category? Its items stay in the budget as Ungrouped.`)) return
+    if (!confirm(`Delete the "${g.name}" percentage category? Its items stay in the budget as Ungrouped.`)) return
     const { error } = await supabase.from('budget_groups').delete().eq('id', g.id)
     if (!error) onChanged()
   }
@@ -130,52 +132,84 @@ export function BudgetGroups({
       const pctUsed = item.budgeted_amount > 0 ? Math.min((item.spent_amount / item.budgeted_amount) * 100, 999) : 0
       const debtName = item.debt_id ? debts.find((d) => d.id === item.debt_id)?.lender_name : null
       const goalName = item.savings_goal_id ? goals.find((g) => g.id === item.savings_goal_id)?.name : null
+      const itemName = debtName ?? goalName ?? item.category?.name ?? item.custom_name ?? 'Budget item'
+      const amounts = [
+        { label: 'Planned', value: formatCurrency(item.budgeted_amount), cls: 'font-medium text-text' },
+        { label: 'Spent', value: formatCurrency(item.spent_amount), cls: item.spent_amount > 0 ? 'font-medium text-text' : 'text-text-muted' },
+        { label: 'Remaining', value: `${remaining >= 0 ? '' : '−'}${formatCurrency(Math.abs(remaining))}`, cls: `font-medium ${remaining >= 0 ? 'text-success' : 'text-danger'}` },
+      ]
       return (
         <div key={item.id}>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 last:border-b-0 hover:bg-surface-alt/50">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-text">
-                {debtName ?? goalName ?? item.category?.name ?? item.custom_name ?? 'Budget item'}
-              </p>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                {debtName && <span className="rounded bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-warning">Debt</span>}
-                {goalName && <span className="rounded bg-success/10 px-1.5 py-0.5 text-[10px] font-medium text-success">Savings goal</span>}
-                {item.is_recurring && <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">Recurring</span>}
-                {(item.percent_of_income ?? 0) > 0 && (
-                  <span className="rounded bg-cta/10 px-1.5 py-0.5 text-[10px] font-medium text-cta">
-                    {pctLabel(item.percent_of_income)} of income
-                  </span>
-                )}
-                {isFullyPaid && <span className="rounded bg-success/10 px-1.5 py-0.5 text-[10px] font-medium text-success">Paid</span>}
+          <div className="border-b border-border px-4 py-3 last:border-b-0 hover:bg-surface-alt/50">
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-sm font-medium leading-snug text-text">{itemName}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  {debtName && <span className="rounded bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-warning">Debt</span>}
+                  {goalName && <span className="rounded bg-success/10 px-1.5 py-0.5 text-[10px] font-medium text-success">Savings goal</span>}
+                  {!item.group_id && <span className="rounded bg-surface-alt px-1.5 py-0.5 text-[10px] font-medium text-text-muted">Ungrouped item</span>}
+                  {item.is_recurring && <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">Recurring</span>}
+                  {(item.percent_of_income ?? 0) > 0 && (
+                    <span className="rounded bg-cta/10 px-1.5 py-0.5 text-[10px] font-medium text-cta">
+                      {pctLabel(item.percent_of_income)} of income
+                    </span>
+                  )}
+                  {isFullyPaid && <span className="rounded bg-success/10 px-1.5 py-0.5 text-[10px] font-medium text-success">Paid</span>}
+                </div>
+              </div>
+              {/* Desktop amounts */}
+              <div className="hidden shrink-0 items-center gap-5 text-sm sm:flex">
+                {amounts.map((a) => (
+                  <div key={a.label} className="text-right">
+                    <p className="text-[11px] uppercase tracking-wide text-text-muted">{a.label}</p>
+                    <p className={`tabular-nums ${a.cls}`}>{a.value}</p>
+                  </div>
+                ))}
+                <div className="hidden items-center gap-2 lg:flex">
+                  <div className="h-1.5 w-14 overflow-hidden rounded-full bg-surface-alt" aria-hidden>
+                    <div
+                      className={`h-full w-full origin-left rounded-full transition-transform duration-500 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] ${pctUsed >= 100 ? 'bg-danger' : pctUsed >= 80 ? 'bg-warning' : 'bg-cta'}`}
+                      style={{ transform: `scaleX(${Math.min(pctUsed / 100, 1)})` }}
+                    />
+                  </div>
+                  <span className={`text-xs ${pctUsed >= 100 ? 'font-medium text-danger' : 'text-text-muted'}`}>{Math.round(pctUsed)}%</span>
+                </div>
               </div>
             </div>
-            <div className="flex items-center gap-5 text-sm">
-              <div className="text-right">
-                <p className="text-[11px] uppercase tracking-wide text-text-muted">Planned</p>
-                <p className="tabular-nums font-medium text-text">{formatCurrency(item.budgeted_amount)}</p>
-              </div>
-              <div className="text-right">
-                <p className="text-[11px] uppercase tracking-wide text-text-muted">Spent</p>
-                <p className={`tabular-nums ${item.spent_amount > 0 ? 'font-medium text-text' : 'text-text-muted'}`}>
-                  {formatCurrency(item.spent_amount)}
-                </p>
-              </div>
-              <div className="hidden text-right sm:block">
-                <p className="text-[11px] uppercase tracking-wide text-text-muted">Remaining</p>
-                <p className={`tabular-nums font-medium ${remaining >= 0 ? 'text-success' : 'text-danger'}`}>
-                  {remaining >= 0 ? '' : '−'}{formatCurrency(Math.abs(remaining))}
-                </p>
-              </div>
-              <div className="hidden items-center gap-2 md:flex">
-                <div className="h-1.5 w-14 overflow-hidden rounded-full bg-surface-alt" aria-hidden>
-                  <div
-                    className={`h-full rounded-full ${pctUsed >= 100 ? 'bg-danger' : pctUsed >= 80 ? 'bg-warning' : 'bg-cta'}`}
-                    style={{ width: `${Math.min(pctUsed, 100)}%` }}
-                  />
+
+            {/* Mobile amounts: always fully visible, stacked under the name */}
+            <div className="mt-2.5 grid grid-cols-3 gap-2 sm:hidden">
+              {amounts.map((a) => (
+                <div key={a.label} className="min-w-0">
+                  <p className="truncate text-[10px] uppercase tracking-wide text-text-muted">{a.label}</p>
+                  <p className={`tabular-nums truncate text-sm ${a.cls}`}>{a.value}</p>
                 </div>
-                <span className={`text-xs ${pctUsed >= 100 ? 'font-medium text-danger' : 'text-text-muted'}`}>{Math.round(pctUsed)}%</span>
-              </div>
-              <div className="row-actions">
+              ))}
+            </div>
+
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <label className="flex min-w-[11rem] flex-1 items-center gap-2 sm:flex-none">
+                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-text-muted">
+                  <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden />Move to
+                </span>
+                <select
+                  value={item.group_id ?? ''}
+                  onChange={(e) => onMoveItem(item, e.target.value || null)}
+                  className="input-field text-xs"
+                  aria-label={`Move ${itemName} to a percentage category`}
+                >
+                  <option value="">Ungrouped</option>
+                  {groups
+                    .filter((g) => g.name.toLowerCase() !== 'ungrouped')
+                    .map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                        {g.percent !== null && g.percent !== undefined ? ` — ${pctLabel(g.percent)}` : ''}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <div className="row-actions ml-auto">
                 {!isFullyPaid && (
                   <button
                     type="button"
@@ -229,25 +263,25 @@ export function BudgetGroups({
     const isCollapsed = !!collapsed[g.id]
     return (
       <section key={g.id} className="card card-hover overflow-hidden p-0">
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface-alt/40 px-4 py-3.5">
+        <header className="flex flex-col gap-3 border-b border-border bg-surface-alt/40 px-4 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-2">
           <button
             type="button"
             onClick={() => setCollapsed((c) => ({ ...c, [g.id]: !c[g.id] }))}
-            className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+            className="flex w-full min-w-0 items-center gap-2 text-left sm:w-auto sm:flex-1 cursor-pointer"
             aria-expanded={!isCollapsed}
           >
             <ChevronDown
               className={`h-4 w-4 shrink-0 text-text-muted transition-transform duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] ${isCollapsed ? '-rotate-90' : ''}`}
               aria-hidden
             />
-            <span className="truncate text-base font-semibold text-text">{g.name}</span>
+            <span className="min-w-0 flex-1 break-words text-base font-semibold leading-snug text-text">{g.name}</span>
             {g.percent !== null && g.percent !== undefined && (
-              <span className="tabular-nums rounded-full bg-cta/10 px-2 py-0.5 text-xs font-semibold text-cta">
+              <span className="tabular-nums shrink-0 rounded-full bg-cta/10 px-2 py-0.5 text-xs font-semibold text-cta">
                 {pctLabel(g.percent)}
               </span>
             )}
           </button>
-          <div className="tabular-nums flex items-center gap-4 text-sm">
+          <div className="tabular-nums grid grid-cols-3 gap-2 text-xs leading-tight sm:flex sm:items-center sm:gap-4 sm:text-sm">
             <span className="text-text-muted">
               Spent <span className="font-medium text-text">{formatCurrency(spent)}</span>
             </span>
@@ -289,7 +323,7 @@ export function BudgetGroups({
             <button
               type="button"
               onClick={() => onAddItem(g.id)}
-              className="btn-primary inline-flex items-center gap-1 px-3 py-1.5 text-xs"
+              className="btn-primary ml-auto inline-flex items-center gap-1 px-3 py-1.5 text-xs sm:ml-0"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden /> Add item
             </button>
@@ -364,7 +398,7 @@ export function BudgetGroups({
             .map((g) => (
               <div
                 key={g.id}
-                className="h-full border-r border-surface transition-[width] duration-500"
+                className="h-full border-r border-surface"
                 style={{ width: `${Math.min(100, Number(g.percent))}%`, backgroundColor: 'var(--color-cta)' }}
                 title={`${g.name} ${pctLabel(g.percent)}`}
               />
@@ -433,7 +467,7 @@ export function BudgetGroups({
                 </button>
               </div>
             ))}
-            <p className="text-[11px] text-text-muted">Categories you already have are kept; only missing ones are added. Rename or re-weight any of them after.</p>
+            <p className="text-[11px] text-text-muted">Percentage categories you already have are kept; only missing ones are added. Rename or re-weight any of them after.</p>
           </div>
         )}
       </div>
@@ -444,7 +478,7 @@ export function BudgetGroups({
         <section className="card overflow-hidden p-0">
           <header className="flex items-center justify-between gap-3 border-b border-border bg-surface-alt/40 px-4 py-3.5">
             <h3 className="text-base font-semibold text-text">Ungrouped</h3>
-            <span className="text-xs text-text-muted">Items without a category yet</span>
+            <span className="text-xs text-text-muted">Not in a percentage category yet — use Move to on each item</span>
           </header>
           <div>{renderItemRows(ungrouped)}</div>
         </section>
@@ -452,7 +486,7 @@ export function BudgetGroups({
 
       <Modal
         open={!!editingGroup}
-        title="Edit category"
+        title="Edit percentage category"
         description="Rename it, or change its share of the month. Items inside keep their own amounts."
         onClose={() => setEditingGroup(null)}
         footer={
@@ -461,14 +495,14 @@ export function BudgetGroups({
               Cancel
             </button>
             <button type="button" onClick={() => void saveGroup()} disabled={savingGroup || !groupForm.name.trim()} className="btn-primary">
-              {savingGroup ? 'Saving…' : 'Save category'}
+              {savingGroup ? 'Saving…' : 'Save percentage category'}
             </button>
           </div>
         }
       >
         <div className="space-y-4">
           <div>
-            <label htmlFor="bg-name" className="label">Category name</label>
+            <label htmlFor="bg-name" className="label">Percentage category name</label>
             <input id="bg-name" type="text" value={groupForm.name} onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })} className="input-field" placeholder="e.g. Essentials" autoFocus />
           </div>
           <div>

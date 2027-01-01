@@ -54,7 +54,10 @@ export function BudgetPage() {
   const [newGroupName, setNewGroupName] = useState('')
   const [newGroupPercent, setNewGroupPercent] = useState('')
   const [savingGroup, setSavingGroup] = useState(false)
-  const [categories, setCategories] = useState<Category[]>([])
+  // The household's reusable item names (stored in the categories table).
+  // These are item names, like Internet or Transport — NOT the percentage
+  // categories. The percentage categories are budget_groups.
+  const [itemNames, setItemNames] = useState<Category[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [monthOverview, setMonthOverview] = useState({ expectedIncome: 0, receivedIncome: 0, plannedCount: 0, plannedTotal: 0 })
   const availableIncome = monthOverview.receivedIncome + monthOverview.expectedIncome
@@ -63,7 +66,7 @@ export function BudgetPage() {
   // Budget item forms
   const [addingItem, setAddingItem] = useState(false)
   const [editingItem, setEditingItem] = useState<string | null>(null)
-  const [editForm, setEditForm] = useState({ budgeted_amount: '', is_recurring: false, use_percent: false, percent: '' })
+  const [editForm, setEditForm] = useState({ budgeted_amount: '', is_recurring: false, use_percent: false, percent: '', group_id: '' })
   const [addForm, setAddForm] = useState({
     mode: 'category' as 'category' | 'custom',
     category_id: '',
@@ -140,7 +143,7 @@ export function BudgetPage() {
       .eq('household_id', household.id)
       .eq('type', 'expense')
       .order('sort_order')
-    setCategories(cats || [])
+    setItemNames(cats || [])
 
     const { data: accts } = await supabase
       .from('accounts')
@@ -361,11 +364,11 @@ export function BudgetPage() {
     await supabase.from('budget_items').insert(newItems)
   }
 
-  // --- Category CRUD ---
+  // --- Item name CRUD (reusable names stored in categories) ---
 
-  const addSuggestedCategories = async () => {
+  const addSuggestedItemNames = async () => {
     if (!household) return
-    // Check every category, not just the expense ones this page lists, so
+    // Check every item name, not just the expense ones this page lists, so
     // income suggestions are never added twice.
     const { data: all } = await supabase
       .from('categories')
@@ -387,10 +390,10 @@ export function BudgetPage() {
     await fetchData()
   }
 
-  const handleAddCategory = async () => {
+  const handleAddItemName = async () => {
     if (!household || !catForm.name.trim()) return
     setCatSaving(true)
-    const maxOrder = categories.reduce((max, c) => Math.max(max, c.sort_order), -1)
+    const maxOrder = itemNames.reduce((max, c) => Math.max(max, c.sort_order), -1)
     await supabase.from('categories').insert({
       household_id: household.id,
       name: catForm.name.trim(),
@@ -403,7 +406,7 @@ export function BudgetPage() {
     setCatSaving(false)
   }
 
-  const handleUpdateCategory = async (catId: string) => {
+  const handleUpdateItemName = async (catId: string) => {
     if (!catForm.name.trim()) return
     setCatSaving(true)
     await supabase.from('categories').update({ name: catForm.name.trim() }).eq('id', catId)
@@ -412,8 +415,8 @@ export function BudgetPage() {
     setCatSaving(false)
   }
 
-  const handleDeleteCategory = async (catId: string) => {
-    if (!confirm('Delete this category? Budget items using it will become uncategorized.')) return
+  const handleDeleteItemName = async (catId: string) => {
+    if (!confirm('Delete this item name? Budget items using it will become unnamed.')) return
     await supabase.from('categories').delete().eq('id', catId)
     await fetchData()
   }
@@ -714,7 +717,7 @@ export function BudgetPage() {
     })
 
     if (addForm.use_percent && budgeted > 0 && !linked) {
-      const itemName = addForm.mode === 'category' ? availableCategories.find((c) => c.id === addForm.category_id)?.name || addForm.custom_name || 'Savings' : addForm.custom_name || 'Savings'
+      const itemName = addForm.mode === 'category' ? itemNameOptions.find((c) => c.id === addForm.category_id)?.name || addForm.custom_name || 'Savings' : addForm.custom_name || 'Savings'
       await applyPercentSavings(itemName, budgeted)
     }
 
@@ -737,7 +740,12 @@ export function BudgetPage() {
     }
     await supabase
       .from('budget_items')
-      .update({ budgeted_amount: amount, is_recurring: editForm.is_recurring, percent_of_income: editForm.use_percent ? percent : null })
+      .update({
+        budgeted_amount: amount,
+        is_recurring: editForm.is_recurring,
+        percent_of_income: editForm.use_percent ? percent : null,
+        group_id: editForm.group_id || null,
+      })
       .eq('id', itemId)
 
     if (editForm.use_percent && amount > 0) {
@@ -971,7 +979,7 @@ export function BudgetPage() {
   const totalBudgeted = budgetItems.reduce((sum, item) => sum + item.budgeted_amount, 0)
   const totalSpent = budgetItems.reduce((sum, item) => sum + item.spent_amount, 0)
   const variance = totalBudgeted - totalSpent
-  const availableCategories = categories
+  const itemNameOptions = itemNames
 
   const obligationPaidTotal = (id: string) => (obligationPayments[id] || []).reduce((sum, p) => sum + p.amount, 0)
   const obligationRemaining = (o: ExternalObligation) => Math.max(o.amount - obligationPaidTotal(o.id), 0)
@@ -1087,59 +1095,63 @@ export function BudgetPage() {
               </div>
             </div>
 
-            {/* Category management */}
+            {/* Item names — reusable names for budget items (not percentage categories) */}
             <div className="card">
               <button onClick={() => setShowCategories(!showCategories)} className="flex w-full items-center justify-between cursor-pointer">
                 <div className="flex items-center gap-2">
                   <Tag className="h-4 w-4 text-accent" />
-                  <span className="text-sm font-semibold text-text">Categories ({categories.length})</span>
+                  <span className="text-sm font-semibold text-text">Item names ({itemNames.length})</span>
                 </div>
-                <Settings className={`h-4 w-4 text-text-muted transition-transform ${showCategories ? 'rotate-90' : ''}`} />
+                <Settings className={`h-4 w-4 text-text-muted transition-transform duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] ${showCategories ? 'rotate-90' : ''}`} />
               </button>
               {showCategories && (
                 <div className="mt-4 space-y-3">
-                  {categories.map((cat) => (
+                  <p className="text-xs leading-relaxed text-text-muted">
+                    These are item names — the details inside your percentage categories (for example Internet,
+                    Transport, Food stuff). They are not the percentage categories themselves.
+                  </p>
+                  {itemNames.map((cat) => (
                     <div key={cat.id} className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-                      <span className="text-sm text-text">{cat.name}</span>
+                      <span className="min-w-0 flex-1 truncate text-sm text-text">{cat.name}</span>
                       <div className="flex gap-1">
-                        <IconButton icon={Pencil} label="Edit category" onClick={() => { setEditingCategory(cat.id); setCatForm({ name: cat.name }) }} />
-                        <IconButton icon={Trash2} label="Delete category" variant="danger" onClick={() => handleDeleteCategory(cat.id)} />
+                        <IconButton icon={Pencil} label="Edit item name" onClick={() => { setEditingCategory(cat.id); setCatForm({ name: cat.name }) }} />
+                        <IconButton icon={Trash2} label="Delete item name" variant="danger" onClick={() => handleDeleteItemName(cat.id)} />
                       </div>
                     </div>
                   ))}
                   <div className="flex flex-wrap gap-4">
                     <button onClick={() => { setAddingCategory(true); setCatForm({ name: '' }) }} className="flex items-center gap-2 text-sm text-cta hover:text-cta-light cursor-pointer">
-                      <Plus className="h-4 w-4" />Add category
+                      <Plus className="h-4 w-4" />Add item name
                     </button>
-                    <button onClick={() => void addSuggestedCategories()} className="flex items-center gap-2 text-sm text-text-muted hover:text-text cursor-pointer">
-                      <Tag className="h-4 w-4" />Add suggested categories
+                    <button onClick={() => void addSuggestedItemNames()} className="flex items-center gap-2 text-sm text-text-muted hover:text-text cursor-pointer">
+                      <Tag className="h-4 w-4" />Add suggested item names
                     </button>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Category add / edit */}
+            {/* Item name add / edit */}
             <Modal
               open={addingCategory || !!editingCategory}
-              title={editingCategory ? 'Edit category' : 'Add category'}
-              description="Categories group what you spend and earn, so reports stay readable."
+              title={editingCategory ? 'Edit item name' : 'Add item name'}
+              description="Item names label the details inside your percentage categories, so reports stay readable."
               onClose={() => { setAddingCategory(false); setEditingCategory(null); setCatForm({ name: '' }) }}
               footer={
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                   <button onClick={() => { setAddingCategory(false); setEditingCategory(null); setCatForm({ name: '' }) }} className="btn-secondary">Cancel</button>
                   <button
-                    onClick={() => (editingCategory ? handleUpdateCategory(editingCategory) : handleAddCategory())}
+                    onClick={() => (editingCategory ? handleUpdateItemName(editingCategory) : handleAddItemName())}
                     disabled={catSaving || !catForm.name.trim()}
                     className="btn-primary"
                   >
-                    {catSaving ? 'Saving...' : editingCategory ? 'Update category' : 'Add category'}
+                    {catSaving ? 'Saving...' : editingCategory ? 'Update item name' : 'Add item name'}
                   </button>
                 </div>
               }
             >
               <div>
-                <label htmlFor="cat-name" className="label">Category name</label>
+                <label htmlFor="cat-name" className="label">Item name</label>
                 <input
                   id="cat-name"
                   type="text"
@@ -1148,12 +1160,12 @@ export function BudgetPage() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && catForm.name.trim()) {
                       e.preventDefault()
-                      if (editingCategory) void handleUpdateCategory(editingCategory)
-                      else void handleAddCategory()
+                      if (editingCategory) void handleUpdateItemName(editingCategory)
+                      else void handleAddItemName()
                     }
                   }}
                   className="input-field"
-                  placeholder="e.g. School fees"
+                  placeholder="e.g. Internet"
                   autoFocus
                 />
               </div>
@@ -1163,7 +1175,7 @@ export function BudgetPage() {
             <Modal
               open={addingItem}
               title="Add budget item"
-              description="Plan how much this month should go to a category or one-off item."
+              description="Plan how much this month should go to a percentage category, item name, or one-off item."
               onClose={() => setAddingItem(false)}
               size="lg"
               footer={
@@ -1213,16 +1225,16 @@ export function BudgetPage() {
                   </div>
                 </div>
                 <div className="flex gap-2 mb-4">
-                  <button onClick={() => setAddForm({ ...addForm, mode: 'category', category_id: '', custom_name: '', link: '', link_id: '' })} className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${addForm.mode === 'category' ? 'bg-cta text-white' : 'bg-surface-alt text-text-muted'}`}>From category</button>
+                  <button onClick={() => setAddForm({ ...addForm, mode: 'category', category_id: '', custom_name: '', link: '', link_id: '' })} className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${addForm.mode === 'category' ? 'bg-cta text-white' : 'bg-surface-alt text-text-muted'}`}>Use item name</button>
                   <button onClick={() => setAddForm({ ...addForm, mode: 'custom', category_id: '', custom_name: '', link: '', link_id: '' })} className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${addForm.mode === 'custom' ? 'bg-cta text-white' : 'bg-surface-alt text-text-muted'}`}>Custom / one-off</button>
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   {addForm.mode === 'category' ? (
                     <div>
-                      <label htmlFor="add-category" className="label">Category</label>
+                      <label htmlFor="add-category" className="label">Item name</label>
                       <select id="add-category" value={addForm.category_id} onChange={(e) => setAddForm({ ...addForm, category_id: e.target.value })} className="input-field">
-                        <option value="">Select category</option>
-                        {availableCategories.map((cat) => (<option key={cat.id} value={cat.id}>{cat.name}</option>))}
+                        <option value="">Select item name</option>
+                        {itemNameOptions.map((cat) => (<option key={cat.id} value={cat.id}>{cat.name}</option>))}
                       </select>
                     </div>
                   ) : (
@@ -1273,6 +1285,19 @@ export function BudgetPage() {
               }
             >
               <div className="space-y-4">
+                <div>
+                  <label htmlFor="edit-group" className="label">Percentage category</label>
+                  <select id="edit-group" value={editForm.group_id} onChange={(e) => setEditForm({ ...editForm, group_id: e.target.value })} className="input-field">
+                    <option value="">Ungrouped — not in a percentage category</option>
+                    {budgetGroupsState
+                      .filter((g) => g.name.toLowerCase() !== 'ungrouped')
+                      .map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}{g.percent !== null && g.percent !== undefined ? ` — ${Math.round(Number(g.percent) * 10) / 10}% of income` : ''}
+                        </option>
+                      ))}
+                  </select>
+                </div>
                 {editForm.use_percent ? (
                   <div>
                     <label htmlFor="edit-percent" className="label">Percent of income</label>
@@ -1365,7 +1390,7 @@ export function BudgetPage() {
               }}
             >
               <div className="min-w-[12rem] flex-1">
-                <label htmlFor="new-group-name" className="label">New category</label>
+                <label htmlFor="new-group-name" className="label">New percentage category</label>
                 <input id="new-group-name" value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)} className="input-field" placeholder="e.g. Essentials, Fun, Investment…" />
               </div>
               <div className="w-36">
@@ -1373,17 +1398,17 @@ export function BudgetPage() {
                 <input id="new-group-percent" type="number" min={0} max={100} step="0.01" inputMode="decimal" value={newGroupPercent} onChange={(e) => setNewGroupPercent(e.target.value)} className="input-field" placeholder="55" />
               </div>
               <button type="submit" disabled={savingGroup || !newGroupName.trim()} className="btn-secondary">
-                <Plus className="h-4 w-4" />Add category
+                <Plus className="h-4 w-4" />Add percentage category
               </button>
               <p className="w-full text-xs text-text-muted">
-                Categories are shares of the month. Items inside them name the details — which debt, which goal, what the fun money is for.
+                Percentage categories are shares of the month. Items inside them name the details — which debt, which goal, what the fun money is for. Use “Move to” on any item to file it into a category.
               </p>
             </form>
 
             {/* Budget items, grouped by percentage category */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-text">Budget by category</h2>
+                <h2 className="text-lg font-semibold text-text">Budget by percentage category</h2>
                 {!addingItem && <button onClick={() => setAddingItem(true)} className="btn-primary text-sm"><Plus className="h-4 w-4" />Add item</button>}
               </div>
 
@@ -1401,12 +1426,18 @@ export function BudgetPage() {
                 }}
                 onEditItem={(item) => {
                   setEditingItem(item.id)
-                  setEditForm({ budgeted_amount: String(item.budgeted_amount), is_recurring: item.is_recurring, use_percent: !!item.percent_of_income, percent: item.percent_of_income ? String(item.percent_of_income) : '' })
+                  setEditForm({ budgeted_amount: String(item.budgeted_amount), is_recurring: item.is_recurring, use_percent: !!item.percent_of_income, percent: item.percent_of_income ? String(item.percent_of_income) : '', group_id: item.group_id ?? '' })
                 }}
                 onDeleteItem={(item) => void handleDeleteItem(item.id)}
                 onPayItem={(item) => {
                   setPayingItem(item.id)
                   setPayForm({ amount: '', date: new Date().toISOString().split('T')[0], account_id: '', notes: '' })
+                }}
+                onMoveItem={(item, groupId) => {
+                  void (async () => {
+                    const { error } = await supabase.from('budget_items').update({ group_id: groupId }).eq('id', item.id)
+                    if (!error) await fetchData()
+                  })()
                 }}
                 onToggleHistory={(item) => setShowPayments(showPayments === item.id ? null : item.id)}
                 renderHistory={(item) => {
