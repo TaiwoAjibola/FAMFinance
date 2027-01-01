@@ -298,6 +298,10 @@ export default defineConfig(({ mode }) => {
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
+        navigateFallbackDenylist: [/^\/api\//],
         // Authenticated Supabase REST/Auth responses are NEVER cached: they
         // carry household financial data under a user session. Caching them
         // in the service worker would let one signed-in session's data

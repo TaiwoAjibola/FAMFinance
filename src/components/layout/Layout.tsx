@@ -243,7 +243,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
       {/* Main content */}
       <main className="lg:ml-64">
-        <div key={location.pathname} className="page-enter container-app py-4 pb-24 sm:py-6 lg:py-8 lg:pb-8">{children}</div>
+        <div className="page-enter container-app py-4 pb-24 sm:py-6 lg:py-8 lg:pb-8">{children}</div>
       </main>
 
       {/* Floating assistant — no dedicated AI page needed. Joey lives
