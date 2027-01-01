@@ -6,6 +6,7 @@ import { formatCurrency, getCurrentMonth } from '@/lib/utils'
 import { Layout } from '@/components/layout/Layout'
 import { IconButton } from '@/components/ui/IconButton'
 import { Modal, ModalFormFooter } from '@/components/ui/Modal'
+import { useDraft, clearDraft } from '@/lib/draft'
 import { Plus, Target, Clock, CheckCircle, AlertCircle, Pencil, Trash2, Wallet } from 'lucide-react'
 import type { PlannedExpense, InstallmentPlan, Account } from '@/types'
 
@@ -49,6 +50,8 @@ export function PlannedExpensesPage() {
   const [payingExpense, setPayingExpense] = useState<PlannedExpense | null>(null)
   const [payForm, setPayForm] = useState({ amount: '', account_id: '', date: new Date().toISOString().split('T')[0] })
   const [paying, setPaying] = useState(false)
+  useDraft(household?.id, 'planned-form', form, setForm, showForm)
+  useDraft(household?.id, 'planned-pay-form', payForm, setPayForm, !!payingExpense)
 
   useEffect(() => {
     if (!household) return
@@ -168,6 +171,7 @@ export function PlannedExpensesPage() {
     setForm({ title: '', amount: '', target_month: getCurrentMonth(), due_date: '', priority: 'medium', notes: '', is_installment: false, num_installments: '' })
     setShowForm(false)
     setEditingExpense(null)
+    if (household) clearDraft(household.id, 'planned-form')
     setSaving(false)
   }
 

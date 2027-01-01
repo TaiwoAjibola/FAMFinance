@@ -10,6 +10,7 @@ import { CategoryPicker } from '@/components/ui/CategoryPicker'
 import { Modal, ModalFormFooter } from '@/components/ui/Modal'
 import { AllocationPlanCard } from '@/components/finance/AllocationPlanCard'
 import { recordTransaction } from '@/lib/transactions'
+import { useDraft, clearDraft } from '@/lib/draft'
 import {
   Plus,
   ArrowDownCircle,
@@ -67,6 +68,9 @@ export function IncomePage() {
     notes: '',
   })
   const [savingExtra, setSavingExtra] = useState(false)
+  useDraft(household?.id, 'income-form', form, setForm, showForm)
+  useDraft(household?.id, 'income-receive-form', receiveForm, setReceiveForm, !!receivingIncome)
+  useDraft(household?.id, 'income-extra-form', extraForm, setExtraForm, showExtraForm)
 
   const currentMonth = getCurrentMonth()
 
@@ -173,6 +177,7 @@ export function IncomePage() {
     }
 
     setForm({ amount: '', description: '', account_id: '', category_id: '', date: new Date().toISOString().split('T')[0], notes: '' })
+    if (household) clearDraft(household.id, 'income-form')
     setShowForm(false)
     setEditingIncome(null)
     setSaving(false)
@@ -237,6 +242,7 @@ export function IncomePage() {
     setIncomes((prev) => prev.map((i) => (i.id === receivingIncome.id ? { ...i, received_amount: newReceived, status: newStatus } : i)))
     setAccounts((prev) => prev.map((a) => (a.id === receiveForm.account_id ? { ...a, balance: a.balance + amount } : a)))
 
+    if (household) clearDraft(household.id, 'income-receive-form')
     setReceivingIncome(null)
     setReceiveForm({ amount: '', account_id: '', date: new Date().toISOString().split('T')[0], notes: '' })
     setReceiving(false)
@@ -279,6 +285,7 @@ export function IncomePage() {
       notes: '',
     })
     setShowExtraForm(false)
+    if (household) clearDraft(household.id, 'income-extra-form')
     if (result.transactionId) {
       const { data: created } = await supabase.from('transactions').select('*').eq('id', result.transactionId).single()
       if (created) setIncomes((prev) => [created as Transaction, ...prev])

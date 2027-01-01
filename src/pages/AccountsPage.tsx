@@ -7,6 +7,7 @@ import { Layout } from '@/components/layout/Layout'
 import { Plus, Wallet, Landmark, Banknote, PiggyBank, HelpCircle, Pencil, Trash2 } from 'lucide-react'
 import { IconButton } from '@/components/ui/IconButton'
 import { Modal, ModalFormFooter } from '@/components/ui/Modal'
+import { useDraft, clearDraft } from '@/lib/draft'
 import type { Account } from '@/types'
 
 const ACCOUNT_ICONS: Record<string, React.ReactNode> = {
@@ -37,6 +38,7 @@ export function AccountsPage() {
     description: '',
   })
   const [saving, setSaving] = useState(false)
+  useDraft(household?.id, 'account-form', form, setForm, showForm)
 
   useEffect(() => {
     if (!household) return
@@ -92,6 +94,7 @@ export function AccountsPage() {
       currency: household?.currency || DEFAULT_CURRENCY,
       description: '',
     })
+    if (household) clearDraft(household.id, 'account-form')
     setShowForm(false)
     setEditingAccount(null)
     setSaving(false)

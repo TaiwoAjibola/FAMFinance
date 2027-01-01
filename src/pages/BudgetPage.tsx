@@ -5,6 +5,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
 import { formatCurrency, getCurrentMonth, getMonthLabel, previousMonth, nextMonth } from '@/lib/utils'
 import { reverseTransaction } from '@/lib/transactions'
+import { useDraft, clearDraft } from '@/lib/draft'
 import { SUGGESTED_EXPENSE_CATEGORIES, SUGGESTED_INCOME_CATEGORIES } from '@/lib/categories'
 import { Layout } from '@/components/layout/Layout'
 import { AllocationPlanCard } from '@/components/finance/AllocationPlanCard'
@@ -108,6 +109,12 @@ export function BudgetPage() {
   const [payingObligationSaving, setPayingObligationSaving] = useState(false)
   const [obligationPayments, setObligationPayments] = useState<Record<string, ObligationPayment[]>>({})
   const [showObligationPayments, setShowObligationPayments] = useState<string | null>(null)
+  useDraft(household?.id, 'budget-add-form', addForm, setAddForm, addingItem)
+  useDraft(household?.id, 'budget-edit-form', editForm, setEditForm, !!editingItem)
+  useDraft(household?.id, 'budget-pay-form', payForm, setPayForm, !!payingItem)
+  useDraft(household?.id, 'budget-obligation-form', obligationForm, setObligationForm, showObligations)
+  useDraft(household?.id, 'budget-cat-form', catForm, setCatForm, addingCategory || !!editingCategory)
+  useDraft(household?.id, 'budget-group-create', { name: newGroupName, percent: newGroupPercent }, (v) => { setNewGroupName(v.name); setNewGroupPercent(v.percent) }, true)
 
   useEffect(() => {
     if (!household) return
@@ -664,31 +671,57 @@ export function BudgetPage() {
 
   // --- Budget item CRUD ---
 
-  // --- Savings sync for percent-based budget allocations ---
-  // If a percent-based budget item targets a savings category, reflect it into
-  // the savings goals (savings page) using the computed budgeted amount.
-
-  const applyPercentSavings = async (name: string, amount: number) => {
+  // --- Savings sync: ONE savings model shared by Budget and Savings ---
+  // A savings budget item (inside a Savings-like percentage category, or
+  // explicitly linked) is the SAME goal on the Savings page:
+  //   * unlinked savings item  -> find-or-create a goal by name, link it
+  //   * linked item            -> keep that goal's MONTHLY target in step
+  //     with this month's planned amount (goal target = all-time goal;
+  //     the budget item is this month's slice of it)
+  // Payments against a linked item already mirror into contributions
+  // (handleRecordPayment / handleRevertPayment), so editing either side
+  // updates the other. No second copy is ever created.
+  const syncSavingsGoalForItem = async (item: BudgetItem, plannedAmount: number) => {
+    if (!household) return
+    if (item.savings_goal_id) {
+      await supabase
+        .from('savings_goals')
+        .update({ target_amount: Math.max(plannedAmount, item.spent_amount || 0) })
+        .eq('id', item.savings_goal_id)
+      return
+    }
+    const name = item.category?.name || item.custom_name || ''
     const lower = name.toLowerCase()
-    const isSavings = ['saving', 'savings', 'invest', 'investment', 'deposit', 'thrift', 'emergency'].some((k) => lower.includes(k))
-    if (!isSavings || !household) return
+    const groupName = (budgetGroupsState.find((g) => g.id === item.group_id)?.name || '').toLowerCase()
+    const looksSavings =
+      ['saving', 'savings', 'invest', 'investment', 'deposit', 'thrift', 'emergency'].some((k) => lower.includes(k)) ||
+      ['saving', 'savings', 'investment', 'invest'].some((k) => groupName.includes(k))
+    if (!looksSavings || !name.trim()) return
     const { data: goals } = await supabase
       .from('savings_goals')
-      .select('id, name')
+      .select('id, name, target_amount')
       .eq('household_id', household.id)
       .eq('name', name)
       .order('created_at', { ascending: false })
       .limit(1)
     const goal = goals?.[0]
     if (goal) {
-      await supabase.from('savings_goals').update({ target_amount: amount }).eq('id', goal.id)
+      await supabase.from('savings_goals').update({ target_amount: plannedAmount }).eq('id', goal.id)
+      await supabase.from('budget_items').update({ savings_goal_id: goal.id }).eq('id', item.id)
+      setBudgetItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, savings_goal_id: goal.id } : i)))
+      setSavingsGoals((prev) => prev.map((g) => (g.id === goal.id ? { ...g, target_amount: plannedAmount } : g)))
     } else {
-      await supabase.from('savings_goals').insert({
+      const { data: created } = await supabase.from('savings_goals').insert({
         household_id: household.id,
-        name,
-        target_amount: amount,
+        name: name.trim(),
+        target_amount: plannedAmount,
         status: 'active',
-      })
+      }).select('*').single()
+      if (created) {
+        await supabase.from('budget_items').update({ savings_goal_id: created.id }).eq('id', item.id)
+        setBudgetItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, savings_goal_id: created.id } : i)))
+        setSavingsGoals((prev) => [created as SavingsGoal, ...prev])
+      }
     }
   }
 
@@ -709,6 +742,25 @@ export function BudgetPage() {
     if (!addForm.use_percent && !budgeted) return
     setSaving(true)
 
+    // 'goal:new' means: create the savings goal from this item first.
+    let resolvedLinkId = addForm.link_id
+    if (addForm.link === 'goal' && addForm.link_id === 'new') {
+      const goalName =
+        (addForm.mode === 'category' ? itemNameOptions.find((c) => c.id === addForm.category_id)?.name : undefined) ||
+        addForm.custom_name.trim() ||
+        'Savings goal'
+      const { data: createdGoal } = await supabase.from('savings_goals').insert({
+        household_id: household!.id,
+        name: goalName,
+        target_amount: Math.max(budgeted, 1),
+        status: 'active',
+      }).select('*').single()
+      if (createdGoal) {
+        resolvedLinkId = (createdGoal as SavingsGoal).id
+        setSavingsGoals((prev) => [createdGoal as SavingsGoal, ...prev])
+      }
+    }
+
     const { data: insertedItem } = await supabase.from('budget_items').insert({
       budget_id: budget.id,
       group_id: addForm.group_id || null,
@@ -719,16 +771,17 @@ export function BudgetPage() {
       is_recurring: addForm.is_recurring,
       percent_of_income: percent,
       debt_id: addForm.link === 'debt' && addForm.link_id ? addForm.link_id : null,
-      savings_goal_id: addForm.link === 'goal' && addForm.link_id ? addForm.link_id : null,
+      savings_goal_id: addForm.link === 'goal' && resolvedLinkId ? resolvedLinkId : null,
     }).select('*, category:categories(*)').single()
-    if (insertedItem) setBudgetItems((prev) => [...prev, insertedItem as BudgetItem])
-
-    if (addForm.use_percent && budgeted > 0 && !linked) {
-      const itemName = addForm.mode === 'category' ? itemNameOptions.find((c) => c.id === addForm.category_id)?.name || addForm.custom_name || 'Savings' : addForm.custom_name || 'Savings'
-      await applyPercentSavings(itemName, budgeted)
+    if (insertedItem) {
+      setBudgetItems((prev) => [...prev, insertedItem as BudgetItem])
+      if (budgeted > 0 && (linked ? addForm.link === 'goal' : true)) {
+        await syncSavingsGoalForItem(insertedItem as BudgetItem, budgeted)
+      }
     }
 
     setAddForm({ mode: 'category', category_id: '', custom_name: '', budgeted_amount: '', is_recurring: false, use_percent: false, percent: '', group_id: '', link: '', link_id: '' })
+    if (household) clearDraft(household.id, 'budget-add-form')
     setAddingItem(false)
     setSaving(false)
   }
@@ -754,10 +807,12 @@ export function BudgetPage() {
       })
       .eq('id', itemId)
 
-    if (editForm.use_percent && amount > 0) {
-      const editingItemRow = budgetItems.find((i) => i.id === itemId)
-      const name = editingItemRow?.category?.name || editingItemRow?.custom_name || 'Savings'
-      await applyPercentSavings(name, amount)
+    const editingItemRow = budgetItems.find((i) => i.id === itemId)
+    if (editingItemRow && amount > 0) {
+      await syncSavingsGoalForItem(
+        { ...editingItemRow, group_id: editForm.group_id || null },
+        amount
+      )
     }
 
     setBudgetItems((prev) =>
@@ -767,6 +822,7 @@ export function BudgetPage() {
           : i
       )
     )
+    if (household) clearDraft(household.id, 'budget-edit-form')
     setEditingItem(null)
     setSaving(false)
   }
@@ -906,6 +962,7 @@ export function BudgetPage() {
       ...prev,
       [item.id]: [{ id: `local-${Date.now()}`, budget_item_id: item.id, amount, date: payForm.date, account_id: payForm.account_id, notes: payForm.notes || null, transaction_id: txn?.id || null, created_at: new Date().toISOString() } as BudgetPayment, ...(prev[item.id] || [])],
     }))
+    if (household) clearDraft(household.id, 'budget-pay-form')
     setPayingItem(null)
     setPayForm({ amount: '', date: new Date().toISOString().split('T')[0], account_id: '', notes: '' })
     setPaying(false)
@@ -1238,12 +1295,13 @@ export function BudgetPage() {
                         ))}
                       </optgroup>
                       <optgroup label="Saving toward a goal">
+                        <option value="goal:new">＋ New savings goal from this item…</option>
                         {savingsGoals.map((g) => (
                           <option key={g.id} value={`goal:${g.id}`}>{g.name} — {formatCurrency(g.current_amount)} of {formatCurrency(g.target_amount)}</option>
                         ))}
                       </optgroup>
                     </select>
-                    <p className="mt-1 text-xs text-text-muted">Linked payments also record on the loan or goal itself.</p>
+                    <p className="mt-1 text-xs text-text-muted">Linked payments also record on the loan or goal itself. Pick “New savings goal…” to create the goal right here — it will appear on the Savings page instantly.</p>
                   </div>
                 </div>
                 <div className="flex gap-2 mb-4">

@@ -11,6 +11,7 @@ import { Modal, ModalFormFooter } from '@/components/ui/Modal'
 import { useFinanceActions } from '@/contexts/FinanceActionsContext'
 import { CategoryPicker } from '@/components/ui/CategoryPicker'
 import { recordTransaction } from '@/lib/transactions'
+import { useDraft, clearDraft } from '@/lib/draft'
 import { Plus, ArrowUpCircle, ArrowDownCircle, ArrowRightLeft, Pencil, Trash2, Filter, Receipt, Loader2, Check } from 'lucide-react'
 import type { Account, Category, Transaction } from '@/types'
 
@@ -232,6 +233,7 @@ export function TransactionsPage() {
     to_account_id: '',
   })
   const [saving, setSaving] = useState(false)
+  useDraft(household?.id, 'transaction-form', form, setForm, showForm)
   const [filterType, setFilterType] = useState('')
   const [filterCategory, setFilterCategory] = useState('')
   const currentMonth = getCurrentMonth()
@@ -408,6 +410,7 @@ export function TransactionsPage() {
     }
 
     setForm({ amount: '', description: '', account_id: '', category_id: '', date: new Date().toISOString().split('T')[0], notes: '', type: 'expense', to_account_id: '' })
+    if (household) clearDraft(household.id, 'transaction-form')
     setShowForm(false)
     setEditingTx(null)
     setSaving(false)

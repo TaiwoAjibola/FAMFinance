@@ -6,6 +6,8 @@ import { formatCurrency, getCurrentMonth } from '@/lib/utils'
 import { Layout } from '@/components/layout/Layout'
 import { EnvelopeNote } from '@/components/finance/EnvelopeNote'
 import { Modal, ModalFormFooter } from '@/components/ui/Modal'
+import { Link } from 'react-router-dom'
+import { useDraft, clearDraft } from '@/lib/draft'
 import { IconButton } from '@/components/ui/IconButton'
 import { Plus, PiggyBank, Target, Pencil, Trash2, Wallet, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react'
 import type { SavingsGoal, Account } from '@/types'
@@ -19,11 +21,14 @@ export function SavingsPage() {
   const [showForm, setShowForm] = useState(false)
   const [contributionGoal, setContributionGoal] = useState<SavingsGoal | null>(null)
   const [editingGoal, setEditingGoal] = useState<SavingsGoal | null>(null)
-  const [form, setForm] = useState({ name: '', target_amount: '', target_date: '', notes: '', destination_account_id: '' })
+  const [form, setForm] = useState({ name: '', target_amount: '', target_date: '', notes: '', destination_account_id: '', budget_item_id: '' })
+  const [budgetItems, setBudgetItems] = useState<{ id: string; custom_name?: string | null; budgeted_amount: number; spent_amount: number; savings_goal_id?: string | null; budget_month?: string }[]>([])
   const [contributionForm, setContributionForm] = useState({ amount: '', date: new Date().toISOString().split('T')[0], notes: '', from_account_id: '' })
   const [saving, setSaving] = useState(false)
   const [contributionType, setContributionType] = useState<'contribution' | 'withdrawal'>('contribution')
   const [contributing, setContributing] = useState(false)
+  useDraft(household?.id, 'savings-goal-form', form, setForm, showForm)
+  useDraft(household?.id, 'savings-contribution-form', contributionForm, setContributionForm, !!contributionGoal)
 
   useEffect(() => {
     if (!household) return
@@ -47,6 +52,25 @@ export function SavingsPage() {
         .eq('is_active', true)
         .order('name'),
     ])
+    // Budget items for this household (via their monthly budgets) — used to
+    // link goals to budget items and to show funding progress. RLS already
+    // scopes to the household; the join keeps this honest.
+    const { data: biRows } = await supabase
+      .from('budget_items')
+      .select('id, custom_name, budgeted_amount, spent_amount, savings_goal_id, budget:monthly_budgets!inner(month, household_id)')
+      .eq('budget.household_id', household.id)
+      .order('created_at', { ascending: false })
+      .limit(200)
+    setBudgetItems(
+      ((biRows || []) as unknown as { id: string; custom_name?: string | null; budgeted_amount: number; spent_amount: number; savings_goal_id?: string | null; budget: { month: string } | { month: string }[] | null }[]).map((r) => ({
+        id: r.id,
+        custom_name: r.custom_name,
+        budgeted_amount: r.budgeted_amount,
+        spent_amount: r.spent_amount,
+        savings_goal_id: r.savings_goal_id,
+        budget_month: Array.isArray(r.budget) ? r.budget[0]?.month : r.budget?.month,
+      }))
+    )
 
     setGoals(goalRes.data || [])
     setAccounts(accountRes.data || [])
@@ -66,6 +90,7 @@ export function SavingsPage() {
       destination_account_id: form.destination_account_id || null,
     }
 
+    let savedGoalId: string | null = editingGoal?.id ?? null
     if (editingGoal) {
       const { data: updated, error } = await supabase
         .from('savings_goals')
@@ -74,7 +99,10 @@ export function SavingsPage() {
         .select('*, destination_account:accounts(*)')
         .single()
       if (error) alert('Error: ' + error.message)
-      else if (updated) setGoals((prev) => prev.map((g) => (g.id === editingGoal.id ? (updated as SavingsGoal) : g)))
+      else if (updated) {
+        savedGoalId = (updated as SavingsGoal).id
+        setGoals((prev) => prev.map((g) => (g.id === editingGoal.id ? (updated as SavingsGoal) : g)))
+      }
     } else {
       const { data: created, error } = await supabase.from('savings_goals').insert({
         household_id: household.id,
@@ -85,10 +113,19 @@ export function SavingsPage() {
         setSaving(false)
         return
       }
+      savedGoalId = (created as SavingsGoal).id
       setGoals((prev) => [created as SavingsGoal, ...prev])
     }
 
-    setForm({ name: '', target_amount: '', target_date: '', notes: '', destination_account_id: '' })
+    // Reverse direction of the same link: "fund this goal from a budget
+    // item" just sets that item's savings_goal_id. One item funds one goal.
+    if (savedGoalId && form.budget_item_id) {
+      await supabase.from('budget_items').update({ savings_goal_id: savedGoalId }).eq('id', form.budget_item_id)
+      setBudgetItems((prev) => prev.map((i) => (i.id === form.budget_item_id ? { ...i, savings_goal_id: savedGoalId } : i)))
+    }
+
+    setForm({ name: '', target_amount: '', target_date: '', notes: '', destination_account_id: '', budget_item_id: '' })
+    if (household) clearDraft(household.id, 'savings-goal-form')
     setShowForm(false)
     setEditingGoal(null)
     setSaving(false)
@@ -195,6 +232,7 @@ export function SavingsPage() {
         return a
       })
     )
+    if (household) clearDraft(household.id, 'savings-contribution-form')
     setContributionForm({ amount: '', date: new Date().toISOString().split('T')[0], notes: '', from_account_id: '' })
     setContributionGoal(null)
     setContributing(false)
@@ -220,7 +258,7 @@ export function SavingsPage() {
             <p className="text-sm text-text-muted">Save toward goals — money moves between your accounts, never double-counted</p>
           </div>
           <button
-            onClick={() => { setShowForm(true); setEditingGoal(null); setForm({ name: '', target_amount: '', target_date: '', notes: '', destination_account_id: '' }) }}
+            onClick={() => { setShowForm(true); setEditingGoal(null); setForm({ name: '', target_amount: '', target_date: '', notes: '', destination_account_id: '', budget_item_id: '' }) }}
             className="btn-primary"
           >
             <Plus className="h-4 w-4" />
@@ -309,6 +347,28 @@ export function SavingsPage() {
                   </select>
                   <p className="mt-1 text-xs text-text-muted">
                     The account where this goal's money lives. Saving moves money into it as a transfer.
+                  </p>
+                </div>
+                <div>
+                  <label htmlFor="goal-budget-item" className="label">Funded by budget item (optional)</label>
+                  <select
+                    id="goal-budget-item"
+                    value={form.budget_item_id}
+                    onChange={(e) => setForm({ ...form, budget_item_id: e.target.value })}
+                    className="input-field"
+                  >
+                    <option value="">None — standalone goal</option>
+                    {budgetItems.map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.custom_name || 'Budget item'} — planned {formatCurrency(i.budgeted_amount)}
+                        {i.budget_month ? ` · ${i.budget_month}` : ''}
+                        {i.savings_goal_id ? ' (linked)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-xs text-text-muted">
+                    Picking an item links them: payments against the item record here, and vice versa. Create items on the{' '}
+                    <Link to="/budget" className="font-medium text-cta hover:underline">Budget page</Link>.
                   </p>
                 </div>
                 <div>
@@ -491,6 +551,20 @@ export function SavingsPage() {
                         {goal.target_date && ` • Target: ${goal.target_date}`}
                         {goal.notes && ` • ${goal.notes}`}
                       </p>
+                      {(() => {
+                        const linked = budgetItems.filter((i) => i.savings_goal_id === goal.id)
+                        if (linked.length === 0) return null
+                        const monthPlanned = linked.reduce((sum, i) => sum + i.budgeted_amount, 0)
+                        const monthSpent = linked.reduce((sum, i) => sum + i.spent_amount, 0)
+                        return (
+                          <p className="mt-1 text-xs text-text-muted">
+                            Funded from Budget: <span className="tabular-nums font-medium text-text">{formatCurrency(monthSpent)}</span> of{' '}
+                            <span className="tabular-nums font-medium text-text">{formatCurrency(monthPlanned)}</span> planned
+                            {linked[0]?.budget_month ? ` (${linked[0].budget_month})` : ''} ·{' '}
+                            <Link to="/budget" className="font-medium text-cta hover:underline">Open budget</Link>
+                          </p>
+                        )
+                      })()}
                     </div>
                     <div className="flex items-center gap-2">
                       <button
@@ -525,6 +599,7 @@ export function SavingsPage() {
                               target_date: goal.target_date || '',
                               notes: goal.notes || '',
                               destination_account_id: goal.destination_account_id || '',
+                              budget_item_id: budgetItems.find((i) => i.savings_goal_id === goal.id)?.id || '',
                             })
                             setShowForm(true)
                           }}
