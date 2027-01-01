@@ -129,15 +129,30 @@ export interface MonthlyBudget {
   updated_at: string
 }
 
+/** Named percentage category inside a monthly budget (Essentials, Debt...). */
+export interface BudgetGroup {
+  id: string
+  budget_id: string
+  household_id: string
+  name: string
+  percent: number | null
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
 export interface BudgetItem {
   id: string
   budget_id: string
+  group_id?: string | null
   category_id?: string
   custom_name?: string
   budgeted_amount: number
   spent_amount: number
   is_recurring: boolean
   percent_of_income?: number | null
+  debt_id?: string | null
+  savings_goal_id?: string | null
   category?: Category
 }
 

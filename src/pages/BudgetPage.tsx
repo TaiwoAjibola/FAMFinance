@@ -1,4 +1,4 @@
-import { useState, useEffect, Fragment } from 'react'
+import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
@@ -7,9 +7,10 @@ import { formatCurrency, getCurrentMonth, getMonthLabel, previousMonth, nextMont
 import { reverseTransaction } from '@/lib/transactions'
 import { SUGGESTED_EXPENSE_CATEGORIES, SUGGESTED_INCOME_CATEGORIES } from '@/lib/categories'
 import { Layout } from '@/components/layout/Layout'
-import { Table, Th, Td } from '@/components/Table'
 import { AllocationPlanCard } from '@/components/finance/AllocationPlanCard'
-import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Repeat, Tag, Settings, Wallet, History, Users, Ban } from 'lucide-react'
+import { BudgetGroups } from '@/components/finance/BudgetGroups'
+import type { BudgetGroup, Debt, SavingsGoal } from '@/types'
+import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Tag, Settings, Wallet, History, Users, Ban } from 'lucide-react'
 import { IconButton } from '@/components/ui/IconButton'
 import { Modal } from '@/components/ui/Modal'
 import type { Category, BudgetItem, MonthlyBudget, Account, BudgetPayment, ExternalObligation, ObligationPayment, Transaction } from '@/types'
@@ -46,6 +47,13 @@ export function BudgetPage() {
   const [currentMonth, setCurrentMonth] = useState(getCurrentMonth())
   const [budget, setBudget] = useState<MonthlyBudget | null>(null)
   const [budgetItems, setBudgetItems] = useState<BudgetItem[]>([])
+  const [budgetGroups, setBudgetGroups] = useState<BudgetGroup[]>([])
+  const [budgetGroupsState, setBudgetGroupsState] = useState<BudgetGroup[]>([])
+  const [debts, setDebts] = useState<Debt[]>([])
+  const [savingsGoals, setSavingsGoals] = useState<SavingsGoal[]>([])
+  const [newGroupName, setNewGroupName] = useState('')
+  const [newGroupPercent, setNewGroupPercent] = useState('')
+  const [savingGroup, setSavingGroup] = useState(false)
   const [categories, setCategories] = useState<Category[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [monthOverview, setMonthOverview] = useState({ expectedIncome: 0, receivedIncome: 0, plannedCount: 0, plannedTotal: 0 })
@@ -64,6 +72,9 @@ export function BudgetPage() {
     is_recurring: false,
     use_percent: false,
     percent: '',
+    group_id: '',
+    link: '' as '' | 'debt' | 'goal',
+    link_id: '',
   })
   const [saving, setSaving] = useState(false)
 
@@ -147,6 +158,30 @@ export function BudgetPage() {
         .eq('budget_id', budgetData.id)
       fetchedItems = items || []
       setBudgetItems(fetchedItems)
+
+      const { data: groupRows } = await supabase
+        .from('budget_groups')
+        .select('*')
+        .eq('budget_id', budgetData.id)
+        .order('sort_order', { ascending: true })
+      setBudgetGroups((groupRows as BudgetGroup[]) || [])
+      setBudgetGroupsState((groupRows as BudgetGroup[]) || [])
+
+      const { data: debtRows } = await supabase
+        .from('debts')
+        .select('*')
+        .eq('household_id', household.id)
+        .neq('status', 'cancelled')
+        .order('created_at', { ascending: false })
+      setDebts((debtRows as Debt[]) || [])
+
+      const { data: goalRows } = await supabase
+        .from('savings_goals')
+        .select('*')
+        .eq('household_id', household.id)
+        .eq('status', 'active')
+        .order('created_at', { ascending: false })
+      setSavingsGoals((goalRows as SavingsGoal[]) || [])
 
       // Fetch payments for all items
       if (items && items.length > 0) {
@@ -276,6 +311,34 @@ export function BudgetPage() {
 
     if (!prevItems) return
 
+    // Carry the percentage categories forward with the recurring items
+    // inside them, so next month starts from the same plan shape.
+    const { data: prevGroups } = await supabase
+      .from('budget_groups')
+      .select('*')
+      .eq('budget_id', prevBudget.id)
+      .order('sort_order', { ascending: true })
+
+    const groupIdMap = new Map<string, string>()
+    if (prevGroups && prevGroups.length > 0) {
+      const { data: newGroups } = await supabase
+        .from('budget_groups')
+        .insert(
+          (prevGroups as BudgetGroup[]).map((g) => ({
+            budget_id: newBudgetId,
+            household_id: g.household_id,
+            name: g.name,
+            percent: g.percent,
+            sort_order: g.sort_order,
+          }))
+        )
+        .select('id, name')
+      for (const created of newGroups || []) {
+        const source = (prevGroups as BudgetGroup[]).find((g) => g.name === created.name)
+        if (source) groupIdMap.set(source.id, created.id)
+      }
+    }
+
     const itemsToCopy = (prevItems || []).filter(
       (item) => item.is_recurring || (item.percent_of_income ?? 0) > 0
     )
@@ -284,12 +347,15 @@ export function BudgetPage() {
 
     const newItems = itemsToCopy.map((item) => ({
       budget_id: newBudgetId,
+      group_id: item.group_id ? groupIdMap.get(item.group_id) ?? null : null,
       category_id: item.category_id,
       custom_name: item.custom_name,
       budgeted_amount: item.budgeted_amount,
       spent_amount: 0,
       is_recurring: item.is_recurring,
       percent_of_income: item.percent_of_income ?? null,
+      debt_id: item.debt_id ?? null,
+      savings_goal_id: item.savings_goal_id ?? null,
     }))
 
     await supabase.from('budget_items').insert(newItems)
@@ -567,6 +633,26 @@ export function BudgetPage() {
     await fetchData()
   }
 
+  // --- Budget groups (percentage categories) ---
+
+  const handleCreateGroup = async () => {
+    if (!budget || !newGroupName.trim()) return
+    setSavingGroup(true)
+    const pct = newGroupPercent.trim() === '' ? null : Math.min(100, Math.max(0, Number(newGroupPercent) || 0))
+    const maxOrder = budgetGroups.reduce((max, g) => Math.max(max, g.sort_order), -1)
+    await supabase.from('budget_groups').insert({
+      budget_id: budget.id,
+      household_id: household!.id,
+      name: newGroupName.trim(),
+      percent: pct,
+      sort_order: maxOrder + 1,
+    })
+    setNewGroupName('')
+    setNewGroupPercent('')
+    setSavingGroup(false)
+    await fetchData()
+  }
+
   // --- Budget item CRUD ---
 
   // --- Savings sync for percent-based budget allocations ---
@@ -599,8 +685,9 @@ export function BudgetPage() {
 
   const handleAddItem = async () => {
     if (!budget) return
-    if (addForm.mode === 'category' && !addForm.category_id) return
-    if (addForm.mode === 'custom' && !addForm.custom_name.trim()) return
+    const linked = addForm.link !== '' && addForm.link_id !== ''
+    if (!linked && addForm.mode === 'category' && !addForm.category_id) return
+    if (!linked && addForm.mode === 'custom' && !addForm.custom_name.trim()) return
 
     let budgeted = parseInt(addForm.budgeted_amount) || 0
     let percent: number | null = null
@@ -615,20 +702,23 @@ export function BudgetPage() {
 
     await supabase.from('budget_items').insert({
       budget_id: budget.id,
-      category_id: addForm.mode === 'category' ? addForm.category_id : null,
-      custom_name: addForm.mode === 'custom' ? addForm.custom_name.trim() : null,
+      group_id: addForm.group_id || null,
+      category_id: linked || addForm.mode !== 'category' ? null : addForm.category_id,
+      custom_name: linked || addForm.mode !== 'custom' ? null : addForm.custom_name.trim(),
       budgeted_amount: budgeted,
       spent_amount: 0,
       is_recurring: addForm.is_recurring,
       percent_of_income: percent,
+      debt_id: addForm.link === 'debt' && addForm.link_id ? addForm.link_id : null,
+      savings_goal_id: addForm.link === 'goal' && addForm.link_id ? addForm.link_id : null,
     })
 
-    if (addForm.use_percent && budgeted > 0) {
+    if (addForm.use_percent && budgeted > 0 && !linked) {
       const itemName = addForm.mode === 'category' ? availableCategories.find((c) => c.id === addForm.category_id)?.name || addForm.custom_name || 'Savings' : addForm.custom_name || 'Savings'
       await applyPercentSavings(itemName, budgeted)
     }
 
-    setAddForm({ mode: 'category', category_id: '', custom_name: '', budgeted_amount: '', is_recurring: false, use_percent: false, percent: '' })
+    setAddForm({ mode: 'category', category_id: '', custom_name: '', budgeted_amount: '', is_recurring: false, use_percent: false, percent: '', group_id: '', link: '', link_id: '' })
     setAddingItem(false)
     await fetchData()
     setSaving(false)
@@ -741,6 +831,54 @@ export function BudgetPage() {
       .update({ spent_amount: newSpent })
       .eq('id', item.id)
 
+    // 5. Mirror into the linked real-world record when one exists: a debt
+    // repayment, or a savings contribution. The budget stays the plan; the
+    // debt/goal pages stay the history. Rollback path reverts both.
+    if (item.debt_id) {
+      const { data: debtRow } = await supabase.from('debts').select('*').eq('id', item.debt_id).single()
+      if (debtRow) {
+        const { error: repayErr } = await supabase.from('debt_repayments').insert({
+          debt_id: item.debt_id,
+          amount,
+          date: payForm.date,
+          status: 'paid',
+          notes: payForm.notes || null,
+        })
+        if (!repayErr) {
+          const newRepaid = Math.min(debtRow.amount, (debtRow.amount_repaid || 0) + amount)
+          await supabase
+            .from('debts')
+            .update({
+              amount_repaid: newRepaid,
+              status: newRepaid >= debtRow.amount ? 'fully_paid' : debtRow.status,
+            })
+            .eq('id', item.debt_id)
+        }
+      }
+    } else if (item.savings_goal_id) {
+      const { data: goalRow } = await supabase.from('savings_goals').select('*').eq('id', item.savings_goal_id).single()
+      if (goalRow) {
+        const { error: contribErr } = await supabase.from('savings_contributions').insert({
+          savings_goal_id: item.savings_goal_id,
+          amount,
+          type: 'contribution',
+          date: payForm.date,
+          notes: payForm.notes || null,
+          transaction_id: txn?.id || null,
+        })
+        if (!contribErr) {
+          const newCurrent = (goalRow.current_amount || 0) + amount
+          await supabase
+            .from('savings_goals')
+            .update({
+              current_amount: newCurrent,
+              status: newCurrent >= goalRow.target_amount && goalRow.target_amount > 0 ? 'completed' : goalRow.status,
+            })
+            .eq('id', item.savings_goal_id)
+        }
+      }
+    }
+
     setPayingItem(null)
     setPayForm({ amount: '', date: new Date().toISOString().split('T')[0], account_id: '', notes: '' })
     await fetchData()
@@ -771,10 +909,60 @@ export function BudgetPage() {
     await supabase
       .from('budget_items').update({ spent_amount: newSpent }).eq('id', item.id)
 
+    // 5. Undo the linked debt repayment / goal contribution recorded with
+    // this budget payment, so reverting here reverts everywhere.
+    if (item.debt_id) {
+      const { data: repayments } = await supabase
+        .from('debt_repayments')
+        .select('*')
+        .eq('debt_id', item.debt_id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+      const latest = repayments?.[0]
+      if (latest && latest.amount === payment.amount) {
+        await supabase.from('debt_repayments').delete().eq('id', latest.id)
+        const { data: debtRow } = await supabase.from('debts').select('*').eq('id', item.debt_id).single()
+        if (debtRow) {
+          const remaining = Math.max(0, (debtRow.amount_repaid || 0) - payment.amount)
+          await supabase
+            .from('debts')
+            .update({ amount_repaid: remaining, status: remaining >= debtRow.amount ? 'fully_paid' : 'active' })
+            .eq('id', item.debt_id)
+        }
+      }
+    } else if (item.savings_goal_id) {
+      const { data: contribs } = await supabase
+        .from('savings_contributions')
+        .select('*')
+        .eq('savings_goal_id', item.savings_goal_id)
+        .eq('transaction_id', payment.transaction_id ?? '')
+        .limit(1)
+      const match = contribs?.[0]
+      if (match) {
+        await supabase.from('savings_contributions').delete().eq('id', match.id)
+        const { data: goalRow } = await supabase.from('savings_goals').select('*').eq('id', item.savings_goal_id).single()
+        if (goalRow) {
+          const current = Math.max(0, (goalRow.current_amount || 0) - payment.amount)
+          await supabase
+            .from('savings_goals')
+            .update({ current_amount: current, status: current >= goalRow.target_amount && goalRow.target_amount > 0 ? 'completed' : 'active' })
+            .eq('id', item.savings_goal_id)
+        }
+      }
+    }
+
     await fetchData()
   }
 
   const getItemName = (item: BudgetItem) => {
+    if (item.debt_id) {
+      const debt = debts.find((d) => d.id === item.debt_id)
+      if (debt) return debt.lender_name
+    }
+    if (item.savings_goal_id) {
+      const goal = savingsGoals.find((g) => g.id === item.savings_goal_id)
+      if (goal) return goal.name
+    }
     if (item.category) return item.category.name
     if (item.custom_name) return item.custom_name
     return 'Uncategorized'
@@ -783,9 +971,7 @@ export function BudgetPage() {
   const totalBudgeted = budgetItems.reduce((sum, item) => sum + item.budgeted_amount, 0)
   const totalSpent = budgetItems.reduce((sum, item) => sum + item.spent_amount, 0)
   const variance = totalBudgeted - totalSpent
-  const availableCategories = categories.filter(
-    (cat) => !budgetItems.some((item) => item.category_id === cat.id)
-  )
+  const availableCategories = categories
 
   const obligationPaidTotal = (id: string) => (obligationPayments[id] || []).reduce((sum, p) => sum + p.amount, 0)
   const obligationRemaining = (o: ExternalObligation) => Math.max(o.amount - obligationPaidTotal(o.id), 0)
@@ -983,14 +1169,52 @@ export function BudgetPage() {
               footer={
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                   <button onClick={() => setAddingItem(false)} className="btn-secondary">Cancel</button>
-                  <button onClick={handleAddItem} disabled={saving || (addForm.mode === 'category' && !addForm.category_id) || (addForm.mode === 'custom' && !addForm.custom_name.trim()) || (!addForm.use_percent && !addForm.budgeted_amount)} className="btn-primary">{saving ? 'Saving...' : 'Add item'}</button>
+                  <button onClick={handleAddItem} disabled={saving || (addForm.link === '' && addForm.mode === 'category' && !addForm.category_id) || (addForm.link === '' && addForm.mode === 'custom' && !addForm.custom_name.trim()) || (addForm.link !== '' && !addForm.link_id) || (!addForm.use_percent && !addForm.budgeted_amount)} className="btn-primary">{saving ? 'Saving...' : 'Add item'}</button>
                 </div>
               }
             >
               <div>
+                <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="add-group" className="label">Budget category (optional)</label>
+                    <select id="add-group" value={addForm.group_id} onChange={(e) => setAddForm({ ...addForm, group_id: e.target.value })} className="input-field">
+                      <option value="">Ungrouped</option>
+                      {budgetGroupsState.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}{g.percent !== null && g.percent !== undefined ? ` — ${Math.round(Number(g.percent) * 10) / 10}% of income` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="add-link" className="label">Linked record (optional)</label>
+                    <select
+                      id="add-link"
+                      value={addForm.link === '' ? '' : `${addForm.link}:${addForm.link_id}`}
+                      onChange={(e) => {
+                        const [kind, id] = e.target.value.split(':')
+                        setAddForm({ ...addForm, link: (kind as '' | 'debt' | 'goal') || ('' as ''), link_id: id || '' })
+                      }}
+                      className="input-field"
+                    >
+                      <option value="">None — plain budget item</option>
+                      <optgroup label="Paying a debt">
+                        {debts.map((d) => (
+                          <option key={d.id} value={`debt:${d.id}`}>{d.lender_name} — {formatCurrency(Math.max(d.amount - (d.amount_repaid || 0), 0))} left</option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Saving toward a goal">
+                        {savingsGoals.map((g) => (
+                          <option key={g.id} value={`goal:${g.id}`}>{g.name} — {formatCurrency(g.current_amount)} of {formatCurrency(g.target_amount)}</option>
+                        ))}
+                      </optgroup>
+                    </select>
+                    <p className="mt-1 text-xs text-text-muted">Linked payments also record on the loan or goal itself.</p>
+                  </div>
+                </div>
                 <div className="flex gap-2 mb-4">
-                  <button onClick={() => setAddForm({ ...addForm, mode: 'category', category_id: '', custom_name: '' })} className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${addForm.mode === 'category' ? 'bg-cta text-white' : 'bg-surface-alt text-text-muted'}`}>From category</button>
-                  <button onClick={() => setAddForm({ ...addForm, mode: 'custom', category_id: '', custom_name: '' })} className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${addForm.mode === 'custom' ? 'bg-cta text-white' : 'bg-surface-alt text-text-muted'}`}>Custom / one-off</button>
+                  <button onClick={() => setAddForm({ ...addForm, mode: 'category', category_id: '', custom_name: '', link: '', link_id: '' })} className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${addForm.mode === 'category' ? 'bg-cta text-white' : 'bg-surface-alt text-text-muted'}`}>From category</button>
+                  <button onClick={() => setAddForm({ ...addForm, mode: 'custom', category_id: '', custom_name: '', link: '', link_id: '' })} className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${addForm.mode === 'custom' ? 'bg-cta text-white' : 'bg-surface-alt text-text-muted'}`}>Custom / one-off</button>
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   {addForm.mode === 'category' ? (
@@ -1132,164 +1356,92 @@ export function BudgetPage() {
               </div>
             </Modal>
 
-            {/* Budget items */}
+            {/* New percentage category */}
+            <form
+              className="card flex flex-wrap items-end gap-3"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void handleCreateGroup()
+              }}
+            >
+              <div className="min-w-[12rem] flex-1">
+                <label htmlFor="new-group-name" className="label">New category</label>
+                <input id="new-group-name" value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)} className="input-field" placeholder="e.g. Essentials, Fun, Investment…" />
+              </div>
+              <div className="w-36">
+                <label htmlFor="new-group-percent" className="label">Share (%)</label>
+                <input id="new-group-percent" type="number" min={0} max={100} step="0.01" inputMode="decimal" value={newGroupPercent} onChange={(e) => setNewGroupPercent(e.target.value)} className="input-field" placeholder="55" />
+              </div>
+              <button type="submit" disabled={savingGroup || !newGroupName.trim()} className="btn-secondary">
+                <Plus className="h-4 w-4" />Add category
+              </button>
+              <p className="w-full text-xs text-text-muted">
+                Categories are shares of the month. Items inside them name the details — which debt, which goal, what the fun money is for.
+              </p>
+            </form>
+
+            {/* Budget items, grouped by percentage category */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-text">Budget items</h2>
+                <h2 className="text-lg font-semibold text-text">Budget by category</h2>
                 {!addingItem && <button onClick={() => setAddingItem(true)} className="btn-primary text-sm"><Plus className="h-4 w-4" />Add item</button>}
               </div>
 
-              <Table>
-                <thead>
-                  <tr>
-                    <Th>Category</Th>
-                    <Th align="right">Planned amount</Th>
-                    <Th align="right">Actual spending</Th>
-                    <Th align="right">Remaining</Th>
-                    <Th align="right">% used</Th>
-                    <Th align="right" sticky>Actions</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {budgetItems.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-3 py-8 text-center">
-                        <p className="text-sm text-text-muted">No budget items yet</p>
-                        <button onClick={() => setAddingItem(true)} className="btn-primary mt-3"><Plus className="h-4 w-4" />Add your first budget item</button>
-                      </td>
-                    </tr>
-                  ) : (
-                    budgetItems.map((item) => {
-                      const remaining = item.budgeted_amount - item.spent_amount
-                      const payments = itemPayments[item.id] || []
-                      const isFullyPaid = item.spent_amount >= item.budgeted_amount
-                      const pctUsed = item.budgeted_amount > 0 ? Math.min((item.spent_amount / item.budgeted_amount) * 100, 999) : 0
-
-                      return (
-                        <Fragment key={item.id}>
-                          <tr className="border-b border-border last:border-0 hover:bg-surface-alt/50">
-                            <Td>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-medium">{getItemName(item)}</span>
-                                {item.is_recurring && (
-                                  <span className="inline-flex items-center gap-1 rounded bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
-                                    <Repeat className="h-3.5 w-3.5" />
-                                    Recurring
-                                  </span>
-                                )}
-                                {!item.category_id && item.custom_name && <span className="rounded bg-surface-alt px-1.5 py-0.5 text-[10px] text-text-muted">Custom</span>}
-                                {item.percent_of_income ? (
-                                  <span className="inline-flex items-center rounded bg-cta/10 px-1.5 py-0.5 text-[10px] font-medium text-cta">
-                                    {Math.round(item.percent_of_income)}% of income
-                                  </span>
-                                ) : null}
-                                {isFullyPaid && <span className="rounded bg-success/10 px-1.5 py-0.5 text-[10px] font-medium text-success">Paid</span>}
-                              </div>
-                            </Td>
-                            <Td align="right">
-                              <span className="font-medium tabular-nums">{formatCurrency(item.budgeted_amount)}</span>
-                            </Td>
-                            <Td align="right">
-                              <span className={`tabular-nums ${item.spent_amount > 0 ? 'font-medium' : 'text-text-muted'}`}>{formatCurrency(item.spent_amount)}</span>
-                            </Td>
-                            <Td align="right">
-                              <span className={`font-medium tabular-nums ${remaining >= 0 ? 'text-success' : 'text-danger'}`}>
-                                {remaining >= 0 ? '' : '−'}{formatCurrency(Math.abs(remaining))}
+              <BudgetGroups
+                budgetId={budget?.id ?? null}
+                groups={budgetGroupsState}
+                items={budgetItems}
+                debts={debts}
+                goals={savingsGoals}
+                availableIncome={availableIncome}
+                onChanged={() => void fetchData()}
+                onAddItem={(groupId) => {
+                  setAddForm({ mode: 'custom', category_id: '', custom_name: '', budgeted_amount: '', is_recurring: false, use_percent: false, percent: '', group_id: groupId, link: '', link_id: '' })
+                  setAddingItem(true)
+                }}
+                onEditItem={(item) => {
+                  setEditingItem(item.id)
+                  setEditForm({ budgeted_amount: String(item.budgeted_amount), is_recurring: item.is_recurring, use_percent: !!item.percent_of_income, percent: item.percent_of_income ? String(item.percent_of_income) : '' })
+                }}
+                onDeleteItem={(item) => void handleDeleteItem(item.id)}
+                onPayItem={(item) => {
+                  setPayingItem(item.id)
+                  setPayForm({ amount: '', date: new Date().toISOString().split('T')[0], account_id: '', notes: '' })
+                }}
+                onToggleHistory={(item) => setShowPayments(showPayments === item.id ? null : item.id)}
+                renderHistory={(item) => {
+                  if (showPayments !== item.id) return null
+                  const payments = itemPayments[item.id] || []
+                  return (
+                    <div className="border-b border-border bg-surface-alt/40 px-4 py-2.5">
+                      <p className="mb-1 text-xs font-medium text-text-muted">Payment history</p>
+                      {payments.length === 0 ? (
+                        <p className="text-xs text-text-muted">No payments recorded yet</p>
+                      ) : (
+                        <div className="space-y-1">
+                          {payments.map((pay) => (
+                            <div key={pay.id} className="flex items-center justify-between text-xs">
+                              <span className="text-text-muted">
+                                {pay.date} • {formatCurrency(pay.amount)}
+                                {(pay.account as { name?: string } | undefined)?.name ? ` from ${(pay.account as { name?: string }).name}` : ''}
+                                {pay.notes ? ` • ${pay.notes}` : ''}
                               </span>
-                            </Td>
-                            <Td align="right">
-                              <div className="flex items-center justify-end gap-2">
-                                <div className="h-1.5 w-14 rounded-full bg-surface-alt overflow-hidden">
-                                  <div
-                                    className={`h-full rounded-full ${pctUsed >= 100 ? 'bg-danger' : pctUsed >= 80 ? 'bg-warning' : 'bg-cta'}`}
-                                    style={{ width: `${Math.min(pctUsed, 100)}%` }}
-                                  />
-                                </div>
-                                <span className={`text-xs ${pctUsed >= 100 ? 'text-danger font-medium' : 'text-text-muted'}`}>
-                                  {Math.round(pctUsed)}%
-                                </span>
-                              </div>
-                            </Td>
-                            <Td align="right" sticky>
-                              <div className="row-actions">
-                                  {!isFullyPaid && (
-                                    <button
-                                      onClick={() => { setPayingItem(item.id); setPayForm({ amount: '', date: new Date().toISOString().split('T')[0], account_id: '', notes: '' }) }}
-                                      className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-cta/10 px-2.5 py-1.5 text-xs font-medium text-cta hover:bg-cta/20 cursor-pointer"
-                                    >
-                                      <Wallet className="h-4 w-4" />Pay
-                                    </button>
-                                  )}
-                                  <IconButton
-                                    icon={History}
-                                    label="Payment history"
-                                    onClick={() => setShowPayments(showPayments === item.id ? null : item.id)}
-                                  />
-                                  <IconButton
-                                    icon={Pencil}
-                                    label="Edit"
-                                    onClick={() => { setEditingItem(item.id); setEditForm({ budgeted_amount: String(item.budgeted_amount), is_recurring: item.is_recurring, use_percent: !!item.percent_of_income, percent: item.percent_of_income ? String(item.percent_of_income) : '' }) }}
-                                  />
-                                  <IconButton icon={Trash2} label="Delete" variant="danger" onClick={() => handleDeleteItem(item.id)} />
-                              </div>
-                            </Td>
-                          </tr>
-
-                          {/* Payment history (expanded row) */}
-                          {showPayments === item.id && (
-                            <tr className="bg-surface-alt/40">
-                              <td colSpan={6} className="px-3 py-2">
-                                <p className="mb-1 text-xs font-medium text-text-muted">Payment history</p>
-                                {payments.length === 0 ? (
-                                  <p className="text-xs text-text-muted">No payments recorded yet</p>
-                                ) : (
-                                  <div className="space-y-1">
-                                    {payments.map((p) => (
-                                      <div key={p.id} className="flex items-center justify-between text-xs">
-                                        <span className="text-text-muted">
-                                          {p.date} • {formatCurrency(p.amount)}
-                                          {(p.account as any)?.name ? ` from ${(p.account as any).name}` : ''}
-                                          {p.notes ? ` • ${p.notes}` : ''}
-                                        </span>
-                                        <IconButton
-                                          icon={Trash2}
-                                          label="Revert this payment"
-                                          variant="danger"
-                                          size="md"
-                                          className="h-8 w-8"
-                                          onClick={() => handleRevertPayment(p, item)}
-                                        />
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </td>
-                            </tr>
-                          )}
-                        </Fragment>
-                      )
-                    })
-                  )}
-                </tbody>
-                {budgetItems.length > 0 && (
-                  <tfoot>
-                    <tr className="border-t-2 border-border">
-                      <Td className="font-semibold">Total</Td>
-                      <Td align="right" className="font-semibold tabular-nums">{formatCurrency(totalBudgeted)}</Td>
-                      <Td align="right" className="font-semibold tabular-nums">{formatCurrency(totalSpent)}</Td>
-                      <Td align="right">
-                        <span className={`font-semibold tabular-nums ${variance >= 0 ? 'text-success' : 'text-danger'}`}>
-                          {variance >= 0 ? '' : '−'}{formatCurrency(Math.abs(variance))}
-                        </span>
-                      </Td>
-                      <Td align="right" className="text-text-muted">
-                        {totalBudgeted > 0 ? Math.round((totalSpent / totalBudgeted) * 100) : 0}%
-                      </Td>
-                      <Td />
-                    </tr>
-                  </tfoot>
-                )}
-              </Table>
+                              <IconButton
+                                icon={Trash2}
+                                label="Revert this payment"
+                                variant="danger"
+                                size="md"
+                                className="h-8 w-8"
+                                onClick={() => void handleRevertPayment(pay, item)}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                }}
+              />
             </div>
 
             {/* External obligations (family support, counterparties, staff, ajo/cooperatives, diaspora funders) */}
