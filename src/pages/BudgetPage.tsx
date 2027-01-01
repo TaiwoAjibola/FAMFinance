@@ -114,9 +114,9 @@ export function BudgetPage() {
     fetchData()
   }, [household, currentMonth])
 
-  async function fetchData() {
+  async function fetchData(opts?: { silent?: boolean }) {
     if (!household) return
-    setLoading(true)
+    if (!opts?.silent) setLoading(true)
 
     let { data: budgetData } = await supabase
       .from('monthly_budgets')
@@ -386,23 +386,23 @@ export function BudgetPage() {
       icon: c.icon,
       sort_order: maxOrder + 1 + i,
     }))
-    await supabase.from('categories').insert(rows)
-    await fetchData()
+    const { data: inserted } = await supabase.from('categories').insert(rows).select('*')
+    if (inserted) setItemNames((prev) => [...prev, ...(inserted as Category[])].sort((a, b) => a.sort_order - b.sort_order))
   }
 
   const handleAddItemName = async () => {
     if (!household || !catForm.name.trim()) return
     setCatSaving(true)
     const maxOrder = itemNames.reduce((max, c) => Math.max(max, c.sort_order), -1)
-    await supabase.from('categories').insert({
+    const { data: inserted } = await supabase.from('categories').insert({
       household_id: household.id,
       name: catForm.name.trim(),
       type: 'expense',
       sort_order: maxOrder + 1,
-    })
+    }).select('*').single()
+    if (inserted) setItemNames((prev) => [...prev, inserted as Category])
     setCatForm({ name: '' })
     setAddingCategory(false)
-    await fetchData()
     setCatSaving(false)
   }
 
@@ -410,15 +410,17 @@ export function BudgetPage() {
     if (!catForm.name.trim()) return
     setCatSaving(true)
     await supabase.from('categories').update({ name: catForm.name.trim() }).eq('id', catId)
+    setItemNames((prev) => prev.map((c) => (c.id === catId ? { ...c, name: catForm.name.trim() } : c)))
+    setBudgetItems((prev) => prev.map((i) => (i.category_id === catId && i.category ? { ...i, category: { ...i.category, name: catForm.name.trim() } } : i)))
     setEditingCategory(null)
-    await fetchData()
     setCatSaving(false)
   }
 
   const handleDeleteItemName = async (catId: string) => {
     if (!confirm('Delete this item name? Budget items using it will become unnamed.')) return
     await supabase.from('categories').delete().eq('id', catId)
-    await fetchData()
+    setItemNames((prev) => prev.filter((c) => c.id !== catId))
+    setBudgetItems((prev) => prev.map((i) => (i.category_id === catId ? { ...i, category: undefined, category_id: undefined } : i)))
   }
 
   // --- External obligations (Bet 2: external ecosystem management) ---
@@ -562,7 +564,7 @@ export function BudgetPage() {
 
     setPayingObligation(null)
     setObligationPayForm({ amount: '', date: new Date().toISOString().split('T')[0], account_id: '', notes: '' })
-    await fetchData()
+    await fetchData({ silent: true })
     setPayingObligationSaving(false)
   }
 
@@ -633,7 +635,7 @@ export function BudgetPage() {
     }
 
     setShowObligationPayments(null)
-    await fetchData()
+    await fetchData({ silent: true })
   }
 
   // --- Budget groups (percentage categories) ---
@@ -643,17 +645,21 @@ export function BudgetPage() {
     setSavingGroup(true)
     const pct = newGroupPercent.trim() === '' ? null : Math.min(100, Math.max(0, Number(newGroupPercent) || 0))
     const maxOrder = budgetGroups.reduce((max, g) => Math.max(max, g.sort_order), -1)
-    await supabase.from('budget_groups').insert({
+    const { data: created } = await supabase.from('budget_groups').insert({
       budget_id: budget.id,
       household_id: household!.id,
       name: newGroupName.trim(),
       percent: pct,
       sort_order: maxOrder + 1,
-    })
+    }).select('*').single()
+    if (created) {
+      const g = created as BudgetGroup
+      setBudgetGroupsState((prev) => [...prev, g])
+      setBudgetGroups((prev) => [...prev, g])
+    }
     setNewGroupName('')
     setNewGroupPercent('')
     setSavingGroup(false)
-    await fetchData()
   }
 
   // --- Budget item CRUD ---
@@ -703,7 +709,7 @@ export function BudgetPage() {
     if (!addForm.use_percent && !budgeted) return
     setSaving(true)
 
-    await supabase.from('budget_items').insert({
+    const { data: insertedItem } = await supabase.from('budget_items').insert({
       budget_id: budget.id,
       group_id: addForm.group_id || null,
       category_id: linked || addForm.mode !== 'category' ? null : addForm.category_id,
@@ -714,7 +720,8 @@ export function BudgetPage() {
       percent_of_income: percent,
       debt_id: addForm.link === 'debt' && addForm.link_id ? addForm.link_id : null,
       savings_goal_id: addForm.link === 'goal' && addForm.link_id ? addForm.link_id : null,
-    })
+    }).select('*, category:categories(*)').single()
+    if (insertedItem) setBudgetItems((prev) => [...prev, insertedItem as BudgetItem])
 
     if (addForm.use_percent && budgeted > 0 && !linked) {
       const itemName = addForm.mode === 'category' ? itemNameOptions.find((c) => c.id === addForm.category_id)?.name || addForm.custom_name || 'Savings' : addForm.custom_name || 'Savings'
@@ -723,7 +730,6 @@ export function BudgetPage() {
 
     setAddForm({ mode: 'category', category_id: '', custom_name: '', budgeted_amount: '', is_recurring: false, use_percent: false, percent: '', group_id: '', link: '', link_id: '' })
     setAddingItem(false)
-    await fetchData()
     setSaving(false)
   }
 
@@ -754,8 +760,14 @@ export function BudgetPage() {
       await applyPercentSavings(name, amount)
     }
 
+    setBudgetItems((prev) =>
+      prev.map((i) =>
+        i.id === itemId
+          ? { ...i, budgeted_amount: amount, is_recurring: editForm.is_recurring, percent_of_income: percent, group_id: editForm.group_id || null }
+          : i
+      )
+    )
     setEditingItem(null)
-    await fetchData()
     setSaving(false)
   }
 
@@ -774,7 +786,8 @@ export function BudgetPage() {
       alert('Error deleting budget item: ' + error.message)
       return
     }
-    await fetchData()
+    setBudgetItems((prev) => prev.filter((i) => i.id !== itemId))
+    setItemPayments((prev) => { const next = { ...prev }; delete next[itemId]; return next })
   }
 
   // --- Payment recording ---
@@ -887,10 +900,16 @@ export function BudgetPage() {
       }
     }
 
+    setBudgetItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, spent_amount: newSpent } : i)))
+    setAccounts((prev) => prev.map((a) => (a.id === payForm.account_id ? { ...a, balance: a.balance - amount } : a)))
+    setItemPayments((prev) => ({
+      ...prev,
+      [item.id]: [{ id: `local-${Date.now()}`, budget_item_id: item.id, amount, date: payForm.date, account_id: payForm.account_id, notes: payForm.notes || null, transaction_id: txn?.id || null, created_at: new Date().toISOString() } as BudgetPayment, ...(prev[item.id] || [])],
+    }))
     setPayingItem(null)
     setPayForm({ amount: '', date: new Date().toISOString().split('T')[0], account_id: '', notes: '' })
-    await fetchData()
     setPaying(false)
+    void fetchData({ silent: true })
   }
 
   const handleRevertPayment = async (payment: BudgetPayment, item: BudgetItem) => {
@@ -959,7 +978,10 @@ export function BudgetPage() {
       }
     }
 
-    await fetchData()
+    setBudgetItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, spent_amount: newSpent } : i)))
+    setAccounts((prev) => prev.map((a) => (a.id === payment.account_id ? { ...a, balance: a.balance + payment.amount } : a)))
+    setItemPayments((prev) => ({ ...prev, [item.id]: (prev[item.id] || []).filter((p) => p.id !== payment.id) }))
+    void fetchData({ silent: true })
   }
 
   const getItemName = (item: BudgetItem) => {
@@ -1419,7 +1441,7 @@ export function BudgetPage() {
                 debts={debts}
                 goals={savingsGoals}
                 availableIncome={availableIncome}
-                onChanged={() => void fetchData()}
+                onChanged={() => void fetchData({ silent: true })}
                 onAddItem={(groupId) => {
                   setAddForm({ mode: 'custom', category_id: '', custom_name: '', budgeted_amount: '', is_recurring: false, use_percent: false, percent: '', group_id: groupId, link: '', link_id: '' })
                   setAddingItem(true)
@@ -1434,9 +1456,13 @@ export function BudgetPage() {
                   setPayForm({ amount: '', date: new Date().toISOString().split('T')[0], account_id: '', notes: '' })
                 }}
                 onMoveItem={(item, groupId) => {
+                  const previous = item.group_id ?? null
+                  setBudgetItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, group_id: groupId } : i)))
                   void (async () => {
                     const { error } = await supabase.from('budget_items').update({ group_id: groupId }).eq('id', item.id)
-                    if (!error) await fetchData()
+                    if (error) {
+                      setBudgetItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, group_id: previous } : i)))
+                    }
                   })()
                 }}
                 onToggleHistory={(item) => setShowPayments(showPayments === item.id ? null : item.id)}

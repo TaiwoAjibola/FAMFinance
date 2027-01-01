@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import { createHmac, timingSafeEqual } from 'node:crypto'
 
 /**
  * WhatsApp Business Cloud API webhook — FamFinance Bet 1 (WhatsApp-native
@@ -24,6 +25,7 @@ export interface WhatsappEnv {
   WHATSAPP_HOUSEHOLD_ID?: string
   WHATSAPP_VERIFY_TOKEN?: string
   WHATSAPP_WEBHOOK_SECRET?: string
+  WHATSAPP_APP_SECRET?: string
   WHATSAPP_PHONE_NUMBER_ID?: string
   WHATSAPP_ACCESS_TOKEN?: string
   WHATSAPP_RECIPIENT_PHONE?: string
@@ -33,6 +35,9 @@ export interface WhatsappRequest {
   method: string
   authorization?: string
   body: unknown
+  /** Raw request body, needed to verify the X-Hub-Signature-256 HMAC. */
+  rawBody?: string
+  signatureHeader?: string | null
   env: WhatsappEnv
 }
 
@@ -304,6 +309,7 @@ async function processExpenseTranscript(
 
 export async function handleWhatsappWebhook(req: WhatsappRequest): Promise<WhatsappResponse> {
   if (req.method !== 'POST') return { status: 405, body: { error: 'Method not allowed' } }
+  if (!passesWebhookAuth(req)) return { status: 401, body: { error: 'Unauthorized' } }
 
   const body = (req.body as Record<string, unknown> | null) ?? {}
   const entries = Array.isArray(body.entry) ? (body.entry as Record<string, unknown>[]) : []
@@ -343,8 +349,9 @@ export async function handleWhatsappWebhook(req: WhatsappRequest): Promise<Whats
 
   for (const { message: m, senderPhone, isForwarded } of messages) {
     // Single-household MVP: only the configured phone may write captures.
+    // Fail closed: with no allow-list configured, nothing is processed.
     const allowedPhone = (req.env.WHATSAPP_RECIPIENT_PHONE ?? '').replace(/\D/g, '')
-    if (allowedPhone && senderPhone.replace(/\D/g, '') !== allowedPhone) continue
+    if (!allowedPhone || senderPhone.replace(/\D/g, '') !== allowedPhone) continue
 
     const msgType = typeof m?.type === 'string' ? m.type : ''
     let transcript = ''
@@ -408,11 +415,37 @@ export async function handleWhatsappWebhook(req: WhatsappRequest): Promise<Whats
   return { status: 200, body: { received: messages.length, created: createdItems.length, createdItems, confirmations, events: processed } }
 }
 
+function verifyHubSignature(signature: string, rawBody: string, appSecret: string): boolean {
+  try {
+    const expected = 'sha256=' + createHmac('sha256', appSecret).update(rawBody, 'utf8').digest('hex')
+    const a = Buffer.from(signature)
+    const b = Buffer.from(expected)
+    return a.length === b.length && timingSafeEqual(a, b)
+  } catch {
+    return false
+  }
+}
+
+/** Verify inside the handler so dev middleware and tests get the same gate. */
+function passesWebhookAuth(req: WhatsappRequest): boolean {
+  const appSecret = req.env.WHATSAPP_APP_SECRET ?? ''
+  if (appSecret) {
+    const signature = req.signatureHeader ?? null
+    const rawBody = req.rawBody ?? (typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {}))
+    return !!signature && verifyHubSignature(signature, rawBody, appSecret)
+  }
+  const webhookSecret = req.env.WHATSAPP_WEBHOOK_SECRET ?? ''
+  // Legacy ?secret= fallback is enforced by the receiver (query lives there);
+  // in the handler we only fail closed when neither secret is configured.
+  return !!webhookSecret || !!appSecret
+}
+
 interface VercelRequest {
   method?: string
   headers: Record<string, string | string[] | undefined>
   query?: Record<string, string | string[] | undefined>
   body?: unknown
+  rawBody?: string
 }
 
 interface VercelResponse {
@@ -439,19 +472,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return
   }
 
-  // Optional shared secret on the callback URL. When Google/Meta cannot sign
-  // payloads we can verify, this stops third parties from posting fake messages.
-  const webhookSecret = process.env.WHATSAPP_WEBHOOK_SECRET
-  if (webhookSecret && first(req.query?.secret) !== webhookSecret) {
-    res.status(401).json({ error: 'Unauthorized' })
-    return
+  // Authenticate Meta deliveries. Preferred: X-Hub-Signature-256 HMAC with
+  // the app secret over the RAW body (constant-time compare). Legacy fallback:
+  // ?secret= shared secret, only if the app secret is not configured.
+  const appSecret = process.env.WHATSAPP_APP_SECRET ?? ''
+  if (appSecret) {
+    const header = req.headers['x-hub-signature-256']
+    const signature = Array.isArray(header) ? header[0] : header
+    const rawBody = typeof (req as { rawBody?: string }).rawBody === 'string'
+      ? (req as { rawBody?: string }).rawBody ?? ''
+      : JSON.stringify(req.body ?? {})
+    if (!signature || !verifyHubSignature(signature, rawBody, appSecret)) {
+      res.status(401).json({ error: 'Invalid signature' })
+      return
+    }
+  } else {
+    const webhookSecret = process.env.WHATSAPP_WEBHOOK_SECRET ?? ''
+    if (!webhookSecret || first(req.query?.secret) !== webhookSecret) {
+      res.status(401).json({ error: 'Unauthorized' })
+      return
+    }
   }
 
   const authorization = typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined
+  const sigHeader = req.headers['x-hub-signature-256']
   const result = await handleWhatsappWebhook({
     method: req.method ?? 'POST',
     authorization,
     body: req.body,
+    rawBody: typeof req.rawBody === 'string' ? req.rawBody : JSON.stringify(req.body ?? {}),
+    signatureHeader: Array.isArray(sigHeader) ? sigHeader[0] ?? null : sigHeader ?? null,
     env: {
       SUPABASE_URL: process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL,
       SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY,
@@ -461,6 +511,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       WHATSAPP_HOUSEHOLD_ID: process.env.WHATSAPP_HOUSEHOLD_ID,
       WHATSAPP_VERIFY_TOKEN: process.env.WHATSAPP_VERIFY_TOKEN,
       WHATSAPP_WEBHOOK_SECRET: process.env.WHATSAPP_WEBHOOK_SECRET,
+      WHATSAPP_APP_SECRET: process.env.WHATSAPP_APP_SECRET,
       WHATSAPP_PHONE_NUMBER_ID: process.env.WHATSAPP_PHONE_NUMBER_ID,
       WHATSAPP_ACCESS_TOKEN: process.env.WHATSAPP_ACCESS_TOKEN,
       WHATSAPP_RECIPIENT_PHONE: process.env.WHATSAPP_RECIPIENT_PHONE,

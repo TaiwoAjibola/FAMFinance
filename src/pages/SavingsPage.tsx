@@ -30,9 +30,9 @@ export function SavingsPage() {
     fetchData()
   }, [household])
 
-  const fetchData = async () => {
+  const fetchData = async (opts?: { silent?: boolean }) => {
     if (!household) return
-    setLoading(true)
+    if (!opts?.silent) setLoading(true)
 
     const [goalRes, accountRes] = await Promise.all([
       supabase
@@ -67,27 +67,30 @@ export function SavingsPage() {
     }
 
     if (editingGoal) {
-      const { error } = await supabase
+      const { data: updated, error } = await supabase
         .from('savings_goals')
         .update(payload)
         .eq('id', editingGoal.id)
+        .select('*, destination_account:accounts(*)')
+        .single()
       if (error) alert('Error: ' + error.message)
+      else if (updated) setGoals((prev) => prev.map((g) => (g.id === editingGoal.id ? (updated as SavingsGoal) : g)))
     } else {
-      const { error } = await supabase.from('savings_goals').insert({
+      const { data: created, error } = await supabase.from('savings_goals').insert({
         household_id: household.id,
         ...payload,
-      })
-      if (error) {
-        alert('Error: ' + error.message)
+      }).select('*, destination_account:accounts(*)').single()
+      if (error || !created) {
+        alert('Error: ' + (error?.message ?? 'Could not save.'))
         setSaving(false)
         return
       }
+      setGoals((prev) => [created as SavingsGoal, ...prev])
     }
 
     setForm({ name: '', target_amount: '', target_date: '', notes: '', destination_account_id: '' })
     setShowForm(false)
     setEditingGoal(null)
-    await fetchData()
     setSaving(false)
   }
 
@@ -178,16 +181,29 @@ export function SavingsPage() {
       })
       .eq('id', contributionGoal.id)
 
+    setGoals((prev) =>
+      prev.map((g) =>
+        g.id === contributionGoal.id
+          ? { ...g, current_amount: newAmount, status: newAmount >= g.target_amount ? 'completed' : g.status }
+          : g
+      )
+    )
+    setAccounts((prev) =>
+      prev.map((a) => {
+        if (a.id === fromId) return { ...a, balance: a.balance - amount }
+        if (a.id === toId) return { ...a, balance: a.balance + amount }
+        return a
+      })
+    )
     setContributionForm({ amount: '', date: new Date().toISOString().split('T')[0], notes: '', from_account_id: '' })
     setContributionGoal(null)
     setContributing(false)
-    await fetchData()
   }
 
   const handleDeleteGoal = async (id: string) => {
     if (!confirm('Delete this savings goal? Contributions already recorded stay in your transaction history.')) return
     await supabase.from('savings_goals').delete().eq('id', id)
-    await fetchData()
+    setGoals((prev) => prev.filter((g) => g.id !== id))
   }
 
   const totalSaved = goals.reduce((sum, g) => sum + g.current_amount, 0)

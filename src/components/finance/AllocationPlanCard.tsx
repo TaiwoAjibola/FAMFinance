@@ -88,8 +88,8 @@ export function AllocationPlanCard({
   const unallocatedAmount = allocationAmount(unallocatedPercent, totalAvailable)
   const partiallyFunded = receivedIncome > 0 && receivedIncome < totalAvailable
 
-  const load = async () => {
-    setLoading(true)
+  const load = async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setLoading(true)
     const result = await loadAllocationPlan(householdId, month)
     setLines(result.lines)
     setLoading(false)

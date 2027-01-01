@@ -113,15 +113,16 @@ export function ExpensesPage() {
     void fetchData()
   }, [household, version])
 
-  const fetchData = async () => {
+  const fetchData = async (opts?: { silent?: boolean }) => {
     if (!household) return
-    setLoading(true)
+    if (!opts?.silent) setLoading(true)
     const [txRes, accountRes, catRes] = await Promise.all([
       supabase
         .from('transactions')
         .select('*')
         .eq('household_id', household.id)
         .eq('type', 'expense')
+        .gte('date', household.checkpoint_month ? `${household.checkpoint_month}-01` : '0001-01-01')
         .order('date', { ascending: false })
         .order('created_at', { ascending: false }),
       supabase.from('accounts').select('*').eq('household_id', household.id).eq('is_active', true).order('name'),
@@ -132,7 +133,7 @@ export function ExpensesPage() {
     setCategories((catRes.data || []) as Category[])
 
     try {
-      const cap = await listExpenseCaptures(household.id)
+      const cap = await listExpenseCaptures(household.id, household.checkpoint_month ? `${household.checkpoint_month}-01` : undefined)
       setCaptures(cap)
       setInboxUnavailable(null)
     } catch (e) {
@@ -259,13 +260,13 @@ export function ExpensesPage() {
       }
       setShowCapture(false)
       notifyDataChanged()
-      await fetchData()
+      await fetchData({ silent: true })
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Could not save expenses.'
       setSaveError(saved > 0 ? `${msg} ${saved} of ${rows.length} expenses were saved before the error.` : msg)
       if (saved > 0) {
         notifyDataChanged()
-        await fetchData()
+        await fetchData({ silent: true })
       }
     } finally {
       setSaving(false)
@@ -296,7 +297,7 @@ export function ExpensesPage() {
       )
       if (msg) throw new Error(msg)
       setShowCapture(false)
-      await fetchData()
+      await fetchData({ silent: true })
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Could not send to inbox.'
       setSaveError(
@@ -345,8 +346,8 @@ export function ExpensesPage() {
     })
     setRowBusy(null)
     if (msg) return setInboxError(msg)
+    setCaptures((prev) => prev.map((x) => (x.id === c.id ? { ...x, description, amount, date, account_id: accountId, category_id: (editDraft.category_id as string | null) ?? null, currency, notes: editDraft.notes === '' ? null : (editDraft.notes as string | null) ?? x.notes } : x)))
     setEditingId(null)
-    await fetchData()
   }
 
   const handleCommit = async (c: ExpenseCapture) => {
@@ -389,13 +390,14 @@ export function ExpensesPage() {
       if (result.transactionId) {
         // Balance/transaction were applied but capture link failed; refresh so user can recover.
         notifyDataChanged()
-        await fetchData()
+        await fetchData({ silent: true })
       }
       return
     }
     setEditingId(null)
+    setCaptures((prev) => prev.map((x) => (x.id === c.id ? { ...x, status: 'imported' as const, imported_transaction_id: result.transactionId } : x)))
     notifyDataChanged()
-    await fetchData()
+    void fetchData({ silent: true })
   }
 
   const handleDismiss = async (id: string) => {
@@ -405,8 +407,8 @@ export function ExpensesPage() {
     setRowBusy(null)
     if (msg) return setInboxError(msg)
     if (editingId === id) setEditingId(null)
+    setCaptures((prev) => prev.map((x) => (x.id === id ? { ...x, status: 'dismissed' as const } : x)))
     setSelectedInboxIds((prev) => { const n = new Set(prev); n.delete(id); return n })
-    await fetchData()
   }
 
   const toggleInboxSelect = (id: string) => {
@@ -427,13 +429,13 @@ export function ExpensesPage() {
         if (msg) { setRowBusy(null); setInboxError(msg); return }
       } else {
         const result = await commitExpenseCapture(c, user.id)
-        if (result.error) { setRowBusy(null); setInboxError(result.error); if (result.transactionId) { notifyDataChanged(); await fetchData() } return }
+        if (result.error) { setRowBusy(null); setInboxError(result.error); if (result.transactionId) { notifyDataChanged(); await fetchData({ silent: true }) } return }
         notifyDataChanged()
       }
       setRowBusy(null)
     }
     setSelectedInboxIds(new Set())
-    await fetchData()
+    await fetchData({ silent: true })
   }
 
   const getAccountName = (id: string | null | undefined) => accounts.find((a) => a.id === id)?.name || '—'
@@ -550,7 +552,7 @@ export function ExpensesPage() {
       setShowVoice(false)
       setVoiceCandidates([])
       setVoiceText('')
-      await fetchData()
+      await fetchData({ silent: true })
     } catch (e) {
       setVoiceError(e instanceof Error ? e.message : 'Could not save parsed expenses.')
     } finally {
@@ -627,7 +629,7 @@ export function ExpensesPage() {
       setShowImport(false)
       setImportRows([])
       setImportRawRows([])
-      await fetchData()
+      await fetchData({ silent: true })
     } catch (e) {
       setImportError(e instanceof Error ? e.message : 'Could not import rows.')
     } finally {
@@ -870,7 +872,7 @@ export function ExpensesPage() {
             accounts={accounts}
             categories={categories}
             currency={household.currency}
-            onChanged={() => { notifyDataChanged(); void fetchData() }}
+            onChanged={() => { notifyDataChanged(); void fetchData({ silent: true }) }}
           />
         )}
 

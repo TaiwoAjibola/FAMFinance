@@ -134,15 +134,11 @@ function whatsappDevApi(env: Record<string, string>): Plugin {
           return
         }
 
-        if (isBase && env.WHATSAPP_WEBHOOK_SECRET && reqUrl.searchParams.get('secret') !== env.WHATSAPP_WEBHOOK_SECRET) {
-          res.statusCode = 401
-          res.end(JSON.stringify({ error: 'Unauthorized' }))
-          return
-        }
 
+        const sig = req.headers['x-hub-signature-256']
         const result = path === '/summary'
           ? await handleWhatsappSummary({ method: req.method, authorization: req.headers.authorization, body, env: whatsappEnv })
-          : await handleWhatsappWebhook({ method: req.method, authorization: req.headers.authorization, body, env: whatsappEnv })
+          : await handleWhatsappWebhook({ method: req.method, authorization: req.headers.authorization, body, rawBody: raw, signatureHeader: Array.isArray(sig) ? sig[0] ?? null : sig ?? null, env: whatsappEnv })
         res.statusCode = result.status
         res.setHeader('Content-Type', 'application/json')
         res.end(JSON.stringify(result.body))
@@ -302,18 +298,15 @@ export default defineConfig(({ mode }) => {
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // Authenticated Supabase REST/Auth responses are NEVER cached: they
+        // carry household financial data under a user session. Caching them
+        // in the service worker would let one signed-in session's data
+        // survive sign-out (and potentially leak to the next user of the
+        // device). App shell/assets still precache normally (performance).
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'supabase-api',
-              expiration: {
-                maxEntries: 100,
-                maxAgeSeconds: 60 * 60 * 24
-              },
-              networkTimeoutSeconds: 10
-            }
+            urlPattern: /^https:\/\/.*\.supabase\.co\/(auth|rest|storage)\/.*/i,
+            handler: 'NetworkOnly'
           }
         ]
       }

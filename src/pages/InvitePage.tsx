@@ -61,11 +61,10 @@ export function InvitePage() {
     if (!token) return
     setLoading(true)
 
-    const { data, error: fetchErr } = await supabase
-      .from('invitations')
-      .select('*, households(name), invited_by_user:users!invited_by(full_name)')
-      .eq('token', token)
-      .single()
+    // Token-scoped lookup via SECURITY DEFINER RPC (migration 023): the
+    // invitations table itself is no longer publicly listable.
+    const { data: rows, error: fetchErr } = await supabase.rpc('get_invitation_by_token', { p_token: token })
+    const data = Array.isArray(rows) ? rows[0] : null
 
     if (fetchErr || !data) {
       setError('Invalid or expired invite link')
@@ -89,11 +88,11 @@ export function InvitePage() {
       id: data.id,
       household_id: data.household_id,
       email: data.email,
-      role: data.role,
+      role: data.role as InviteDetails['role'],
       status: data.status,
       expires_at: data.expires_at,
-      household_name: (data.households as unknown as { name: string })?.name,
-      invited_by_name: (data.invited_by_user as unknown as { full_name: string })?.full_name,
+      household_name: data.household_name ?? undefined,
+      invited_by_name: data.invited_by_name ?? undefined,
     })
     setLoading(false)
   }

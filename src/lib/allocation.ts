@@ -210,6 +210,7 @@ export async function loadMonthIncomeTotals(
     .eq('type', 'income')
     .gte('date', `${month}-01`)
     .lt('date', nextStart)
+    .not('type', 'eq', 'adjustment')
 
   const rows = data || []
   const receipts = rows.filter((row) => row.parent_income_id && row.status === 'received')

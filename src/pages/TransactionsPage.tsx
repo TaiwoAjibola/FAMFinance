@@ -246,15 +246,16 @@ export function TransactionsPage() {
     fetchData()
   }, [household, version])
 
-  const fetchData = async () => {
+  const fetchData = async (opts?: { silent?: boolean }) => {
     if (!household) return
-    setLoading(true)
+    if (!opts?.silent) setLoading(true)
 
     const [txRes, accountRes, catRes] = await Promise.all([
       supabase
         .from('transactions')
         .select('*')
         .eq('household_id', household.id)
+        .gte('date', household.checkpoint_month ? `${household.checkpoint_month}-01` : '0001-01-01')
         .order('date', { ascending: false })
         .order('created_at', { ascending: false }),
       supabase
@@ -356,7 +357,7 @@ export function TransactionsPage() {
       await applyBalance(editingTx.type as 'expense' | 'transfer' | 'income', editingTx.amount, editingTx.account_id, -1, editingTx.to_account_id)
       await applyBalance(type, amount, form.account_id, 1, form.to_account_id || null)
 
-      const { error: updateErr } = await supabase
+      const { data: updated, error: updateErr } = await supabase
         .from('transactions')
         .update({
           amount,
@@ -370,14 +371,18 @@ export function TransactionsPage() {
           to_account_id: type === 'transfer' ? form.to_account_id : null,
         })
         .eq('id', editingTx.id)
+        .select('*')
+        .single()
 
-      if (updateErr) {
-        alert('Error updating transaction: ' + updateErr.message)
+      if (updateErr || !updated) {
+        alert('Error updating transaction: ' + (updateErr?.message ?? 'Could not save.'))
         setSaving(false)
         return
       }
+      setTransactions((prev) => prev.map((t) => (t.id === editingTx.id ? (updated as Transaction) : t)))
+      void fetchData({ silent: true })
     } else {
-      const { error: insertErr } = await supabase.from('transactions').insert({
+      const { data: created, error: insertErr } = await supabase.from('transactions').insert({
         household_id: household.id,
         account_id: form.account_id,
         category_id: form.category_id || null,
@@ -389,21 +394,22 @@ export function TransactionsPage() {
         status: type === 'income' ? 'received' : 'received',
         to_account_id: type === 'transfer' ? form.to_account_id : null,
         created_by: user.id,
-      })
+      }).select('*').single()
 
-      if (insertErr) {
-        alert('Error saving transaction: ' + insertErr.message)
+      if (insertErr || !created) {
+        alert('Error saving transaction: ' + (insertErr?.message ?? 'Could not save.'))
         setSaving(false)
         return
       }
+      setTransactions((prev) => [created as Transaction, ...prev])
 
       await applyBalance(type, amount, form.account_id, 1, form.to_account_id || null)
+      void fetchData({ silent: true })
     }
 
     setForm({ amount: '', description: '', account_id: '', category_id: '', date: new Date().toISOString().split('T')[0], notes: '', type: 'expense', to_account_id: '' })
     setShowForm(false)
     setEditingTx(null)
-    await fetchData()
     setSaving(false)
   }
 
@@ -445,7 +451,8 @@ export function TransactionsPage() {
       return
     }
     await applyBalance(tx.type as 'expense' | 'transfer' | 'income', tx.amount, tx.account_id, -1, tx.to_account_id)
-    await fetchData()
+    setTransactions((prev) => prev.filter((t) => t.id !== tx.id))
+    void fetchData({ silent: true })
   }
 
   const filtered = transactions.filter((t) => {

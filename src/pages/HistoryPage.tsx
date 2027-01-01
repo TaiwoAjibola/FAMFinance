@@ -32,6 +32,7 @@ export function HistoryPage() {
         .from('transactions')
         .select('*')
         .eq('household_id', household.id)
+        .gte('date', household.checkpoint_month ? `${household.checkpoint_month}-01` : '0001-01-01')
         .order('date', { ascending: false })
         .limit(100),
       supabase

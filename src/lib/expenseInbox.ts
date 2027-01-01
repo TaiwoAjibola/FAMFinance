@@ -43,13 +43,15 @@ export interface CaptureInput {
   importBatchId?: string | null
 }
 
-export async function listExpenseCaptures(householdId: string): Promise<ExpenseCapture[]> {
-  const { data, error } = await supabase
+export async function listExpenseCaptures(householdId: string, fromDate?: string): Promise<ExpenseCapture[]> {
+  let query = supabase
     .from('expense_captures')
     .select('*, account:accounts(id,name,currency), category:categories(id,name,icon)')
     .eq('household_id', householdId)
     .order('date', { ascending: false })
     .order('created_at', { ascending: false })
+  if (fromDate) query = query.gte('date', fromDate)
+  const { data, error } = await query
   if (error) throw new Error(error.message)
   return (data || []) as ExpenseCapture[]
 }

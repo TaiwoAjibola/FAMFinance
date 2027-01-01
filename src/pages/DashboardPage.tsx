@@ -86,6 +86,7 @@ export function DashboardPage() {
             .from('transactions')
             .select('id, description, amount, type, date, status, category:categories(name)')
             .eq('household_id', household.id)
+            .gte('date', household.checkpoint_month ? `${household.checkpoint_month}-01` : '0001-01-01')
             .order('date', { ascending: false })
             .limit(5),
           supabase

@@ -13,6 +13,8 @@ export interface Household {
   name: string
   owner_id: string
   currency: string
+  /** Restart month (YYYY-MM): earlier rows are archived history. */
+  checkpoint_month?: string | null
   onboarding_state?: OnboardingState
   created_at: string
 }

@@ -41,9 +41,9 @@ export function DebtsPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (opts?: { silent?: boolean }) => {
     if (!household) return
-    setLoading(true)
+    if (!opts?.silent) setLoading(true)
 
     const [debtRes, accountRes, repayRes] = await Promise.all([
       supabase.from('debts').select('*').eq('household_id', household.id).order ('date_borrowed', { ascending: false }),
@@ -186,7 +186,7 @@ export function DebtsPage() {
     setSaving(false)
     setShowForm(false)
     setEditingDebt(null)
-    await fetchData()
+    await fetchData({ silent: true })
   }
 
   /**
@@ -227,7 +227,7 @@ export function DebtsPage() {
       return
     }
     if (detailDebtId === debt.id) setDetailDebtId(null)
-    await fetchData()
+    await fetchData({ silent: true })
   }
 
   return (
@@ -352,7 +352,7 @@ export function DebtsPage() {
           repayments={repayments}
           accounts={accounts}
           onClose={() => setDetailDebtId(null)}
-          onChanged={() => void fetchData()}
+          onChanged={() => void fetchData({ silent: true })}
           onEdit={openEditForm}
           onAdjustSchedule={openEditForm}
         />
@@ -504,7 +504,7 @@ export function DebtsPage() {
         repayments={repayments}
         accounts={accounts}
         onClose={() => setDetailDebtId(null)}
-        onChanged={() => void fetchData()}
+        onChanged={() => void fetchData({ silent: true })}
         onEdit={openEditForm}
         onAdjustSchedule={openEditForm}
       />

@@ -11,7 +11,7 @@ export type Permission =
   | 'create_debt' | 'edit_debt' | 'delete_debt' | 'repay_debt'
   | 'create_savings' | 'edit_savings' | 'delete_savings'
   | 'create_account' | 'edit_account' | 'delete_account'
-  | 'manage_members' | 'manage_roles' | 'delete_household'
+  | 'manage_members' | 'manage_roles' | 'manage_checkpoint' | 'delete_household'
   | 'view_all'
 
 interface HouseholdContextType {
@@ -23,6 +23,7 @@ interface HouseholdContextType {
   can: (permission: Permission) => boolean
   createHousehold: (name: string) => Promise<{ error?: string }>
   refreshHousehold: () => Promise<void>
+  setCheckpointMonth: (month: string | null) => Promise<{ error?: string }>
 }
 
 const HouseholdContext = createContext<HouseholdContextType | undefined>(undefined)
@@ -36,7 +37,7 @@ const ROLE_PERMISSIONS: Record<MemberRole, Permission[]> = {
     'create_debt', 'edit_debt', 'delete_debt', 'repay_debt',
     'create_savings', 'edit_savings', 'delete_savings',
     'create_account', 'edit_account', 'delete_account',
-    'manage_members', 'manage_roles', 'delete_household',
+    'manage_members', 'manage_roles', 'manage_checkpoint', 'delete_household',
     'view_all'
   ],
   editor: [
@@ -145,6 +146,20 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
 
   const can = (permission: Permission) => permissions[permission] === true
 
+  const setCheckpointMonth = async (month: string | null) => {
+    if (!household) return { error: 'No household selected.' }
+    if (!can('manage_checkpoint')) return { error: 'Only the household owner can restart the ledger.' }
+    const { data, error } = await supabase
+      .from('households')
+      .update({ checkpoint_month: month })
+      .eq('id', household.id)
+      .select('*')
+      .single()
+    if (error || !data) return { error: error?.message ?? 'Could not save the restart month.' }
+    setHousehold(data as Household)
+    return {}
+  }
+
   const createHousehold = async (name: string) => {
     if (!user) return { error: 'Not authenticated' }
 
@@ -174,7 +189,8 @@ export function HouseholdProvider({ children }: { children: ReactNode }) {
       currentUserRole,
       permissions,
       can,
-      createHousehold, 
+      createHousehold,
+      setCheckpointMonth, 
       refreshHousehold: fetchHousehold 
     }}>
       {children}

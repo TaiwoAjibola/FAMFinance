@@ -2,6 +2,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useHousehold } from '@/contexts/HouseholdContext'
 import { Layout } from '@/components/layout/Layout'
 import { LogOut, User, Users } from 'lucide-react'
+import { CheckpointRestartCard } from '@/components/finance/CheckpointRestartCard'
 
 export function SettingsPage() {
   const { user, signOut } = useAuth()
@@ -62,6 +63,8 @@ export function SettingsPage() {
             </div>
           </div>
         </div>
+
+        <CheckpointRestartCard />
 
         {/* Sign out */}
         <div className="card">

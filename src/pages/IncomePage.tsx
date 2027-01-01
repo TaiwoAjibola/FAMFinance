@@ -75,9 +75,9 @@ export function IncomePage() {
     fetchData()
   }, [household, version])
 
-  const fetchData = async () => {
+  const fetchData = async (opts?: { silent?: boolean }) => {
     if (!household) return
-    setLoading(true)
+    if (!opts?.silent) setLoading(true)
 
     const [incomeRes, accountRes, catRes] = await Promise.all([
       supabase
@@ -85,6 +85,7 @@ export function IncomePage() {
         .select('*')
         .eq('household_id', household.id)
         .eq('type', 'income')
+        .gte('date', household.checkpoint_month ? `${household.checkpoint_month}-01` : '0001-01-01')
         .order('date', { ascending: false })
         .order('created_at', { ascending: false }),
       supabase
@@ -134,20 +135,24 @@ export function IncomePage() {
 
     if (editingIncome) {
       const received = editingIncome.received_amount || 0
-      const { error } = await supabase
+      const patch = {
+        amount,
+        received_amount: Math.min(received, amount),
+        description: form.description,
+        category_id: form.category_id || null,
+        date: form.date,
+        notes: form.notes || null,
+      }
+      const { data: updated, error } = await supabase
         .from('transactions')
-        .update({
-          amount,
-          received_amount: Math.min(received, amount),
-          description: form.description,
-          category_id: form.category_id || null,
-          date: form.date,
-          notes: form.notes || null,
-        })
+        .update(patch)
         .eq('id', editingIncome.id)
+        .select('*')
+        .single()
       if (error) alert('Error: ' + error.message)
+      else if (updated) setIncomes((prev) => prev.map((i) => (i.id === editingIncome.id ? (updated as Transaction) : i)))
     } else {
-      const { error } = await supabase.from('transactions').insert({
+      const { data: created, error } = await supabase.from('transactions').insert({
         household_id: household.id,
         category_id: form.category_id || null,
         type: 'income',
@@ -158,18 +163,18 @@ export function IncomePage() {
         notes: form.notes || null,
         status: 'expected',
         created_by: user.id,
-      })
-      if (error) {
-        alert('Error saving income: ' + error.message)
+      }).select('*').single()
+      if (error || !created) {
+        alert('Error saving income: ' + (error?.message ?? 'Could not save.'))
         setSaving(false)
         return
       }
+      setIncomes((prev) => [created as Transaction, ...prev])
     }
 
     setForm({ amount: '', description: '', account_id: '', category_id: '', date: new Date().toISOString().split('T')[0], notes: '' })
     setShowForm(false)
     setEditingIncome(null)
-    await fetchData()
     setSaving(false)
   }
 
@@ -190,7 +195,7 @@ export function IncomePage() {
     setReceiving(true)
 
     // 1. Create the receipt as a real income transaction (linked to parent)
-    const { error: rcptErr } = await supabase.from('transactions').insert({
+    const { data: receiptRow, error: rcptErr } = await supabase.from('transactions').insert({
       household_id: receivingIncome.household_id,
       account_id: receiveForm.account_id,
       category_id: receivingIncome.category_id || null,
@@ -202,7 +207,7 @@ export function IncomePage() {
       status: 'received',
       parent_income_id: receivingIncome.id,
       created_by: user.id,
-    })
+    }).select('*').single()
 
     if (rcptErr) {
       alert('Error recording receipt: ' + rcptErr.message)
@@ -228,10 +233,13 @@ export function IncomePage() {
       .update({ received_amount: newReceived, status: newStatus })
       .eq('id', receivingIncome.id)
 
+    if (receiptRow) setReceipts((prev) => [receiptRow as Transaction, ...prev])
+    setIncomes((prev) => prev.map((i) => (i.id === receivingIncome.id ? { ...i, received_amount: newReceived, status: newStatus } : i)))
+    setAccounts((prev) => prev.map((a) => (a.id === receiveForm.account_id ? { ...a, balance: a.balance + amount } : a)))
+
     setReceivingIncome(null)
     setReceiveForm({ amount: '', account_id: '', date: new Date().toISOString().split('T')[0], notes: '' })
     setReceiving(false)
-    await fetchData()
   }
 
   // Extra cash is a real inflow, so it updates the account immediately and
@@ -271,7 +279,11 @@ export function IncomePage() {
       notes: '',
     })
     setShowExtraForm(false)
-    await fetchData()
+    if (result.transactionId) {
+      const { data: created } = await supabase.from('transactions').select('*').eq('id', result.transactionId).single()
+      if (created) setIncomes((prev) => [created as Transaction, ...prev])
+    }
+    setAccounts((prev) => prev.map((a) => (a.id === extraForm.account_id ? { ...a, balance: a.balance + amount } : a)))
   }
 
   const handleEdit = (income: Transaction) => {
@@ -309,19 +321,17 @@ export function IncomePage() {
     }
 
     if (rcpt.parent_income_id) {
-      const { data: parent } = await supabase
-        .from('transactions').select('received_amount').eq('id', rcpt.parent_income_id).single()
-      if (parent) {
-        const newReceived = Math.max(0, (parent.received_amount || 0) - rcpt.amount)
-        const newStatus = newReceived <= 0 ? 'expected' : 'partially_received'
-        await supabase
-          .from('transactions')
-          .update({ received_amount: newReceived, status: newStatus })
-          .eq('id', rcpt.parent_income_id)
-      }
+      const parentRow = incomes.find((i) => i.id === rcpt.parent_income_id)
+      const newReceived = Math.max(0, (parentRow?.received_amount || 0) - rcpt.amount)
+      const newStatus = newReceived <= 0 ? 'expected' : 'partially_received'
+      await supabase
+        .from('transactions')
+        .update({ received_amount: newReceived, status: newStatus })
+        .eq('id', rcpt.parent_income_id)
+      setIncomes((prev) => prev.map((i) => (i.id === rcpt.parent_income_id ? { ...i, received_amount: newReceived, status: newStatus } : i)))
     }
-
-    await fetchData()
+    setReceipts((prev) => prev.filter((r) => r.id !== rcpt.id))
+    if (rcpt.account_id) setAccounts((prev) => prev.map((a) => (a.id === rcpt.account_id ? { ...a, balance: a.balance - rcpt.amount } : a)))
   }
 
   const handleDelete = async (income: Transaction) => {
@@ -346,7 +356,10 @@ export function IncomePage() {
       }
     }
 
-    await fetchData()
+    setIncomes((prev) => prev.filter((i) => i.id !== income.id))
+    if (income.status === 'received' && income.account_id) {
+      setAccounts((prev) => prev.map((a) => (a.id === income.account_id ? { ...a, balance: a.balance - income.amount } : a)))
+    }
   }
 
   const handleCancelIncome = async (income: Transaction) => {
@@ -359,7 +372,7 @@ export function IncomePage() {
       .from('transactions')
       .update({ status: 'cancelled' })
       .eq('id', income.id)
-    await fetchData()
+    setIncomes((prev) => prev.map((i) => (i.id === income.id ? { ...i, status: 'cancelled' } : i)))
   }
 
   const currentMonthIncomes = incomes.filter((i) => i.date.startsWith(currentMonth))

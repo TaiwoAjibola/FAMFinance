@@ -66,9 +66,9 @@ export function PlannedExpensesPage() {
     setAccounts(data || [])
   }
 
-  const fetchExpenses = async () => {
+  const fetchExpenses = async (opts?: { silent?: boolean }) => {
     if (!household) return
-    setLoading(true)
+    if (!opts?.silent) setLoading(true)
 
     const { data } = await supabase
       .from('planned_expenses')
@@ -89,7 +89,7 @@ export function PlannedExpensesPage() {
     const amount = parseInt(form.amount) || 0
 
     if (editingExpense) {
-      await supabase
+      const { data: updated } = await supabase
         .from('planned_expenses')
         .update({
           title: form.title,
@@ -100,6 +100,9 @@ export function PlannedExpensesPage() {
           notes: form.notes || null,
         })
         .eq('id', editingExpense.id)
+        .select('*, installment_plan:installment_plans(*)')
+        .single()
+      if (updated) setExpenses((prev) => prev.map((e) => (e.id === editingExpense.id ? (updated as PlannedExpense & { installment_plan?: InstallmentPlan }) : e)))
     } else {
       const { data: planned, error: insertErr } = await supabase
         .from('planned_expenses')
@@ -113,13 +116,21 @@ export function PlannedExpensesPage() {
           notes: form.notes || null,
           created_by: user.id,
         })
-        .select()
+        .select('*, installment_plan:installment_plans(*)')
         .single()
 
       if (insertErr) {
         alert('Error saving planned expense: ' + insertErr.message)
         setSaving(false)
         return
+      }
+
+      if (planned) {
+        setExpenses((prev) => [...prev, planned as PlannedExpense & { installment_plan?: InstallmentPlan }].sort((a, b) =>
+          a.target_month === b.target_month
+            ? String(a.due_date || '').localeCompare(String(b.due_date || ''))
+            : a.target_month.localeCompare(b.target_month)
+        ))
       }
 
       if (planned && form.is_installment && form.num_installments) {
@@ -157,7 +168,6 @@ export function PlannedExpensesPage() {
     setForm({ title: '', amount: '', target_month: getCurrentMonth(), due_date: '', priority: 'medium', notes: '', is_installment: false, num_installments: '' })
     setShowForm(false)
     setEditingExpense(null)
-    await fetchExpenses()
     setSaving(false)
   }
 
@@ -179,7 +189,7 @@ export function PlannedExpensesPage() {
   const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to delete this planned expense?')) return
     await supabase.from('planned_expenses').delete().eq('id', id)
-    await fetchExpenses()
+    setExpenses((prev) => prev.filter((e) => e.id !== id))
   }
 
   const handlePay = async () => {
@@ -225,10 +235,11 @@ export function PlannedExpensesPage() {
       .update({ status: newStatus })
       .eq('id', payingExpense.id)
 
+    setExpenses((prev) => prev.map((e) => (e.id === payingExpense.id ? { ...e, status: newStatus } : e)))
+    setAccounts((prev) => prev.map((a) => (a.id === payForm.account_id ? { ...a, balance: a.balance - amount } : a)))
     setPayingExpense(null)
     setPayForm({ amount: '', account_id: '', date: new Date().toISOString().split('T')[0] })
     setPaying(false)
-    await fetchExpenses()
   }
 
   const currentMonthExpenses = expenses.filter((e) => e.target_month === currentMonth)

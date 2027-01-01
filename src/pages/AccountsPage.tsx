@@ -43,9 +43,9 @@ export function AccountsPage() {
     fetchAccounts()
   }, [household])
 
-  const fetchAccounts = async () => {
+  const fetchAccounts = async (opts?: { silent?: boolean }) => {
     if (!household) return
-    setLoading(true)
+    if (!opts?.silent) setLoading(true)
     const { data } = await supabase
       .from('accounts')
       .select('*')
@@ -62,7 +62,7 @@ export function AccountsPage() {
     setSaving(true)
 
     if (editingAccount) {
-      await supabase
+      const { data: updated } = await supabase
         .from('accounts')
         .update({
           name: form.name,
@@ -71,14 +71,18 @@ export function AccountsPage() {
           currency: form.currency,
         })
         .eq('id', editingAccount.id)
+        .select('*')
+        .single()
+      if (updated) setAccounts((prev) => prev.map((a) => (a.id === editingAccount.id ? (updated as Account) : a)))
     } else {
-      await supabase.from('accounts').insert({
+      const { data: created } = await supabase.from('accounts').insert({
         household_id: household.id,
         name: form.name,
         type: form.type,
         balance: parseInt(form.balance) || 0,
         currency: form.currency,
-      })
+      }).select('*').single()
+      if (created) setAccounts((prev) => [...prev, created as Account])
     }
 
     setForm({
@@ -90,7 +94,6 @@ export function AccountsPage() {
     })
     setShowForm(false)
     setEditingAccount(null)
-    await fetchAccounts()
     setSaving(false)
   }
 
@@ -118,7 +121,7 @@ export function AccountsPage() {
   const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to deactivate this account?')) return
     await supabase.from('accounts').update({ is_active: false }).eq('id', id)
-    await fetchAccounts()
+    setAccounts((prev) => prev.filter((a) => a.id !== id))
   }
 
   const totalsByCurrency = groupByCurrency(accounts, (a) => ({ amount: a.balance, currency: a.currency }))
