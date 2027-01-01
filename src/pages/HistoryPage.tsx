@@ -59,7 +59,7 @@ export function HistoryPage() {
     return true
   })
 
-  const getAccountName = (id: string) => accounts.find((a) => a.id === id)?.name || 'Unknown'
+  const getAccountName = (id?: string | null) => accounts.find((a) => a.id === id)?.name || 'Unknown'
   const getCategoryName = (id: string | null | undefined) => categories.find((c) => c.id === id)?.name || '-'
 
   const getTypeIcon = (type: string) => {

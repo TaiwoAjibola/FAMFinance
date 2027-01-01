@@ -159,7 +159,7 @@ export function ExpensesPage() {
     () =>
       groupByCurrency(thisMonth, (t) => ({
         amount: t.amount,
-        currency: currencyByAccount.get(t.account_id) || DEFAULT_CURRENCY,
+        currency: (t.account_id ? currencyByAccount.get(t.account_id) : undefined) || DEFAULT_CURRENCY,
       })),
     [thisMonth, currencyByAccount]
   )
@@ -904,7 +904,7 @@ export function ExpensesPage() {
                     <Td><p className="font-medium">{tx.description}</p>{tx.notes && <p className="text-xs text-text-muted">{tx.notes}</p>}</Td>
                     <Td className="text-text-muted">{getCategoryName(tx.category_id)}</Td>
                     <Td className="text-text-muted">{getAccountName(tx.account_id)}</Td>
-                    <Td align="right"><span className="font-semibold tabular-nums text-danger">−{formatCurrency(tx.amount, currencyByAccount.get(tx.account_id))}</span></Td>
+                    <Td align="right"><span className="font-semibold tabular-nums text-danger">−{formatCurrency(tx.amount, tx.account_id ? currencyByAccount.get(tx.account_id) : undefined)}</span></Td>
                     <Td className="text-text-muted">{tx.date}</Td>
                   </tr>
                 ))

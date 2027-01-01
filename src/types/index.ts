@@ -73,7 +73,8 @@ export type TransactionType = 'expense' | 'income' | 'transfer' | 'refund' | 'ad
 export interface Transaction {
   id: string
   household_id: string
-  account_id: string
+  /** Null for expected-income placeholders (no account until received). */
+  account_id: string | null
   to_account_id?: string
   category_id?: string
   type: TransactionType

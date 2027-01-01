@@ -138,6 +138,16 @@ export function IncomePage() {
     setSaving(true)
 
     const amount = parseInt(form.amount) || 0
+    if (amount <= 0) {
+      await dialogAlert('Enter an expected amount greater than zero.')
+      setSaving(false)
+      return
+    }
+    if (!form.description.trim()) {
+      await dialogAlert('Give this expected income a description (for example: Monthly salary).')
+      setSaving(false)
+      return
+    }
 
     if (editingIncome) {
       const received = editingIncome.received_amount || 0
@@ -160,6 +170,10 @@ export function IncomePage() {
     } else {
       const { data: created, error } = await supabase.from('transactions').insert({
         household_id: household.id,
+        // Expected income is a plan, not money in an account yet: account
+        // stays null until a receipt records where it landed (migration 025
+        // makes the column nullable for exactly this).
+        account_id: form.account_id || null,
         category_id: form.category_id || null,
         type: 'income',
         amount,
@@ -422,7 +436,7 @@ export function IncomePage() {
     return <span className="inline-flex items-center gap-1 rounded-full bg-warning/10 px-2 py-0.5 text-[10px] font-medium text-warning"><Clock className="h-2.5 w-2.5" /> Pending</span>
   }
 
-  const getAccountName = (id?: string) => accounts.find((a) => a.id === id)?.name || '—'
+  const getAccountName = (id?: string | null) => accounts.find((a) => a.id === id)?.name || '—'
   const recordedDate = (t: Transaction) => (t.created_at || '').split('T')[0] || '—'
 
   return (

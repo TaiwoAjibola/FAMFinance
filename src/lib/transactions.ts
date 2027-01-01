@@ -140,13 +140,16 @@ export async function reverseTransaction(transaction: Transaction): Promise<stri
   const { error } = await supabase.from('transactions').delete().eq('id', transaction.id)
   if (error) return error.message
 
-  await applyTransactionEffect(
-    transaction.type as TransactionKind,
-    transaction.amount,
-    transaction.account_id,
-    -1,
-    transaction.to_account_id
-  )
+  // Expected-income placeholders never touched an account balance.
+  if (transaction.account_id) {
+    await applyTransactionEffect(
+      transaction.type as TransactionKind,
+      transaction.amount,
+      transaction.account_id,
+      -1,
+      transaction.to_account_id
+    )
+  }
 
   return null
 }

@@ -358,7 +358,7 @@ export function TransactionsPage() {
 
     if (editingTx) {
       // Reverse the old effect, then apply the new one (handles type changes)
-      await applyBalance(editingTx.type as 'expense' | 'transfer' | 'income', editingTx.amount, editingTx.account_id, -1, editingTx.to_account_id)
+      if (editingTx.account_id) await applyBalance(editingTx.type as 'expense' | 'transfer' | 'income', editingTx.amount, editingTx.account_id, -1, editingTx.to_account_id)
       await applyBalance(type, amount, form.account_id, 1, form.to_account_id || null)
 
       const { data: updated, error: updateErr } = await supabase
@@ -423,7 +423,7 @@ export function TransactionsPage() {
     setForm({
       amount: String(tx.amount),
       description: tx.description,
-      account_id: tx.account_id,
+      account_id: tx.account_id || '',
       category_id: tx.category_id || '',
       date: tx.date,
       notes: tx.notes || '',
@@ -455,7 +455,7 @@ export function TransactionsPage() {
       await dialogAlert('Error deleting: ' + error.message)
       return
     }
-    await applyBalance(tx.type as 'expense' | 'transfer' | 'income', tx.amount, tx.account_id, -1, tx.to_account_id)
+    if (tx.account_id) await applyBalance(tx.type as 'expense' | 'transfer' | 'income', tx.amount, tx.account_id, -1, tx.to_account_id)
     setTransactions((prev) => prev.filter((t) => t.id !== tx.id))
     void fetchData({ silent: true })
   }
@@ -495,7 +495,7 @@ export function TransactionsPage() {
     )
   }
 
-  const getAccountName = (id: string) => accounts.find((a) => a.id === id)?.name || '—'
+  const getAccountName = (id?: string | null) => accounts.find((a) => a.id === id)?.name || '—'
   const getCategoryName = (id?: string | null) => categories.find((c) => c.id === id)?.name || '—'
   const recordedDate = (tx: Transaction) => (tx.created_at || '').split('T')[0] || '—'
 
