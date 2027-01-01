@@ -9,6 +9,7 @@ import { Modal, ModalFormFooter } from '@/components/ui/Modal'
 import { useDraft, clearDraft } from '@/lib/draft'
 import { Plus, Target, Clock, CheckCircle, AlertCircle, Pencil, Trash2, Wallet } from 'lucide-react'
 import type { PlannedExpense, InstallmentPlan, Account } from '@/types'
+import { useDialog } from '@/components/ui/Dialog'
 
 const PRIORITY_COLORS: Record<string, string> = {
   low: 'badge-neutral',
@@ -27,6 +28,7 @@ const STATUS_ICONS: Record<string, React.ReactNode> = {
 
 export function PlannedExpensesPage() {
   const { user } = useAuth()
+  const { alert: dialogAlert, confirm: dialogConfirm } = useDialog()
   const { household } = useHousehold()
   const [expenses, setExpenses] = useState<(PlannedExpense & { installment_plan?: InstallmentPlan })[]>([])
   const [loading, setLoading] = useState(true)
@@ -123,7 +125,7 @@ export function PlannedExpensesPage() {
         .single()
 
       if (insertErr) {
-        alert('Error saving planned expense: ' + insertErr.message)
+        await dialogAlert('Error saving planned expense: ' + insertErr.message)
         setSaving(false)
         return
       }
@@ -191,7 +193,7 @@ export function PlannedExpensesPage() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this planned expense?')) return
+    if (!(await dialogConfirm('Are you sure you want to delete this planned expense?'))) return
     await supabase.from('planned_expenses').delete().eq('id', id)
     setExpenses((prev) => prev.filter((e) => e.id !== id))
   }
@@ -217,7 +219,7 @@ export function PlannedExpensesPage() {
       })
 
     if (txnErr) {
-      alert('Error creating transaction: ' + txnErr.message)
+      await dialogAlert('Error creating transaction: ' + txnErr.message)
       setPaying(false)
       return
     }

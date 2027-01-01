@@ -26,11 +26,13 @@ import {
   Gift,
 } from 'lucide-react'
 import type { Account, Category, Transaction } from '@/types'
+import { useDialog } from '@/components/ui/Dialog'
 
 type IncomeStatus = 'expected' | 'partially_received' | 'received' | 'cancelled'
 
 export function IncomePage() {
   const { user } = useAuth()
+  const { alert: dialogAlert, confirm: dialogConfirm } = useDialog()
   const { household } = useHousehold()
   const { version } = useFinanceActions()
   const [incomes, setIncomes] = useState<Transaction[]>([])
@@ -153,7 +155,7 @@ export function IncomePage() {
         .eq('id', editingIncome.id)
         .select('*')
         .single()
-      if (error) alert('Error: ' + error.message)
+      if (error) await dialogAlert('Error: ' + error.message)
       else if (updated) setIncomes((prev) => prev.map((i) => (i.id === editingIncome.id ? (updated as Transaction) : i)))
     } else {
       const { data: created, error } = await supabase.from('transactions').insert({
@@ -169,7 +171,7 @@ export function IncomePage() {
         created_by: user.id,
       }).select('*').single()
       if (error || !created) {
-        alert('Error saving income: ' + (error?.message ?? 'Could not save.'))
+        await dialogAlert('Error saving income: ' + (error?.message ?? 'Could not save.'))
         setSaving(false)
         return
       }
@@ -193,7 +195,7 @@ export function IncomePage() {
     const receivedSoFar = receivingIncome.received_amount || 0
     const outstanding = receivingIncome.amount - receivedSoFar
     if (amount > outstanding) {
-      alert(`Only ${formatCurrency(outstanding)} is still outstanding on this income.`)
+      await dialogAlert(`Only ${formatCurrency(outstanding)} is still outstanding on this income.`)
       return
     }
 
@@ -215,7 +217,7 @@ export function IncomePage() {
     }).select('*').single()
 
     if (rcptErr) {
-      alert('Error recording receipt: ' + rcptErr.message)
+      await dialogAlert('Error recording receipt: ' + rcptErr.message)
       setReceiving(false)
       return
     }
@@ -273,7 +275,7 @@ export function IncomePage() {
     setSavingExtra(false)
 
     if (result.error) {
-      alert('Error recording extra cash: ' + result.error)
+      await dialogAlert('Error recording extra cash: ' + result.error)
       return
     }
 
@@ -308,11 +310,11 @@ export function IncomePage() {
 
   // Deleting a receipt reverses its account contribution and parent progress
   const handleDeleteReceipt = async (rcpt: Transaction) => {
-    if (!confirm(`Remove this receipt of ${formatCurrency(rcpt.amount)}? The money will be removed from the account.`)) return
+    if (!(await dialogConfirm(`Remove this receipt of ${formatCurrency(rcpt.amount)}? The money will be removed from the account.`))) return
 
     const { error } = await supabase.from('transactions').delete().eq('id', rcpt.id)
     if (error) {
-      alert('Error: ' + error.message)
+      await dialogAlert('Error: ' + error.message)
       return
     }
 
@@ -344,10 +346,10 @@ export function IncomePage() {
   const handleDelete = async (income: Transaction) => {
     const incomeReceipts = receipts.filter((r) => r.parent_income_id === income.id)
     if (incomeReceipts.length > 0) {
-      alert('This expected income has receipts recorded against it. Remove the receipts first (in its payment history).')
+      await dialogAlert('This expected income has receipts recorded against it. Remove the receipts first (in its payment history).')
       return
     }
-    if (!confirm('Delete this income record?')) return
+    if (!(await dialogConfirm('Delete this income record?'))) return
 
     await supabase.from('transactions').delete().eq('id', income.id)
 
@@ -371,10 +373,10 @@ export function IncomePage() {
 
   const handleCancelIncome = async (income: Transaction) => {
     if (income.received_amount && income.received_amount > 0) {
-      alert('This income already has money received against it and cannot be cancelled.')
+      await dialogAlert('This income already has money received against it and cannot be cancelled.')
       return
     }
-    if (!confirm('Cancel this expected income?')) return
+    if (!(await dialogConfirm('Cancel this expected income?'))) return
     await supabase
       .from('transactions')
       .update({ status: 'cancelled' })

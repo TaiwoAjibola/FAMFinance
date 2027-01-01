@@ -8,6 +8,7 @@ import { LoginPage } from '@/pages/LoginPage'
 import { SignUpPage } from '@/pages/SignUpPage'
 import { SetupPage } from '@/pages/SetupPage'
 import { LandingPage } from '@/pages/LandingPage'
+import { DialogProvider } from '@/components/ui/Dialog'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading: authLoading } = useAuth()
@@ -179,7 +180,9 @@ function App() {
         <HouseholdProvider>
           <FinanceActionsProvider>
             <OnboardingProvider>
-              <AppRoutes />
+              <DialogProvider>
+                <AppRoutes />
+              </DialogProvider>
             </OnboardingProvider>
           </FinanceActionsProvider>
         </HouseholdProvider>

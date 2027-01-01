@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { formatCurrency } from '@/lib/utils'
 import type { BudgetGroup, BudgetItem, Debt, SavingsGoal } from '@/types'
 import { Modal } from '@/components/ui/Modal'
+import { useDialog } from '@/components/ui/Dialog'
 
 interface BudgetGroupsProps {
   budgetId: string | null
@@ -48,6 +49,7 @@ export function BudgetGroups({
   onMoveItem,
   renderHistory,
 }: BudgetGroupsProps) {
+  const { confirm: dialogConfirm } = useDialog()
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [editingGroup, setEditingGroup] = useState<BudgetGroup | null>(null)
   const [groupForm, setGroupForm] = useState({ name: '', percent: '' })
@@ -99,7 +101,7 @@ export function BudgetGroups({
   }
 
   const deleteGroup = async (g: BudgetGroup) => {
-    if (!confirm(`Delete the "${g.name}" percentage category? Its items stay in the budget as Ungrouped.`)) return
+    if (!(await dialogConfirm(`Delete the "${g.name}" percentage category? Its items stay in the budget as Ungrouped.`))) return
     const { error } = await supabase.from('budget_groups').delete().eq('id', g.id)
     if (!error) onChanged()
   }

@@ -7,9 +7,11 @@ import { Modal, ModalFormFooter } from '@/components/ui/Modal'
 import { Users, Mail, UserPlus, Trash2, Shield, Link, Copy, Check, RefreshCw, Eye, Edit3 } from 'lucide-react'
 import type { Invitation, MemberRole, HouseholdMember } from '@/types'
 import { usePermissions } from '@/hooks/usePermissions'
+import { useDialog } from '@/components/ui/Dialog'
 
 export function HouseholdPage() {
   const { user } = useAuth()
+  const { alert: dialogAlert, confirm: dialogConfirm } = useDialog()
   const { household, members, refreshHousehold } = useHousehold()
   const { can } = usePermissions()
   const [invitations, setInvitations] = useState<Invitation[]>([])
@@ -109,11 +111,11 @@ export function HouseholdPage() {
     
     // Fallback: copy to clipboard
     await navigator.clipboard.writeText(url)
-    alert('Link copied! Open WhatsApp and paste to share.')
+    await dialogAlert('Link copied! Open WhatsApp and paste to share.')
   }
 
   const handleRemoveMember = async (memberId: string) => {
-    if (!confirm('Remove this member? They will lose access to this household.')) return
+    if (!(await dialogConfirm('Remove this member? They will lose access to this household.'))) return
     await supabase.from('household_members').delete().eq('id', memberId)
     await refreshHousehold()
   }
@@ -121,7 +123,7 @@ export function HouseholdPage() {
   const handleReinvite = async (member: HouseholdMember) => {
     if (!member.user?.email) return
     const email = member.user.email
-    if (!confirm(`Remove ${member.user.full_name || email} and send a fresh invite? They'll need to set a new password.`)) return
+    if (!(await dialogConfirm(`Remove ${member.user.full_name || email} and send a fresh invite? They'll need to set a new password.`))) return
 
     // Delete the member
     await supabase.from('household_members').delete().eq('id', member.id)

@@ -5,6 +5,7 @@ import { DEFAULT_CURRENCY } from '@/lib/currency'
 import { Modal, ModalFormFooter } from '@/components/ui/Modal'
 import { Plus, Repeat, CheckCircle2, Pencil, Trash2 } from 'lucide-react'
 import type { Account, Category } from '@/types'
+import { useDialog } from '@/components/ui/Dialog'
 
 interface RecurringExpenseRow {
   id: string
@@ -40,6 +41,7 @@ export function RecurringExpensesCard(props: {
   onChanged: () => void
 }) {
   const { householdId, userId, accounts, categories, currency = DEFAULT_CURRENCY, onChanged } = props
+  const { confirm: dialogConfirm } = useDialog()
   const [items, setItems] = useState<RecurringExpenseRow[]>([])
   const [unavailable, setUnavailable] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
@@ -89,7 +91,7 @@ export function RecurringExpensesCard(props: {
   }
 
   const remove = async (id: string) => {
-    if (!confirm('Delete this recurring expense?')) return
+    if (!(await dialogConfirm('Delete this recurring expense?'))) return
     await supabase.from('recurring_expenses').delete().eq('id', id)
     await load()
   }

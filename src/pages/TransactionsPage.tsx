@@ -14,6 +14,7 @@ import { recordTransaction } from '@/lib/transactions'
 import { useDraft, clearDraft } from '@/lib/draft'
 import { Plus, ArrowUpCircle, ArrowDownCircle, ArrowRightLeft, Pencil, Trash2, Filter, Receipt, Loader2, Check } from 'lucide-react'
 import type { Account, Category, Transaction } from '@/types'
+import { useDialog } from '@/components/ui/Dialog'
 
 const today = () => new Date().toISOString().split('T')[0]
 
@@ -213,6 +214,7 @@ function QuickAddRow({
 
 export function TransactionsPage() {
   const { user } = useAuth()
+  const { alert: dialogAlert, confirm: dialogConfirm } = useDialog()
   const { household } = useHousehold()
   const { version } = useFinanceActions()
   const [searchParams] = useSearchParams()
@@ -349,7 +351,7 @@ export function TransactionsPage() {
     const type = form.type
 
     if (type === 'transfer' && form.to_account_id === form.account_id) {
-      alert('Choose two different accounts for a transfer')
+      await dialogAlert('Choose two different accounts for a transfer')
       setSaving(false)
       return
     }
@@ -377,7 +379,7 @@ export function TransactionsPage() {
         .single()
 
       if (updateErr || !updated) {
-        alert('Error updating transaction: ' + (updateErr?.message ?? 'Could not save.'))
+        await dialogAlert('Error updating transaction: ' + (updateErr?.message ?? 'Could not save.'))
         setSaving(false)
         return
       }
@@ -399,7 +401,7 @@ export function TransactionsPage() {
       }).select('*').single()
 
       if (insertErr || !created) {
-        alert('Error saving transaction: ' + (insertErr?.message ?? 'Could not save.'))
+        await dialogAlert('Error saving transaction: ' + (insertErr?.message ?? 'Could not save.'))
         setSaving(false)
         return
       }
@@ -432,7 +434,7 @@ export function TransactionsPage() {
   }
 
   const handleDelete = async (tx: Transaction) => {
-    if (!confirm('Delete this transaction? Account balances will be adjusted back.')) return
+    if (!(await dialogConfirm('Delete this transaction? Account balances will be adjusted back.'))) return
 
     // Receipt linked to an expected income? Reverse the parent's progress too.
     if (tx.parent_income_id) {
@@ -450,7 +452,7 @@ export function TransactionsPage() {
 
     const { error } = await supabase.from('transactions').delete().eq('id', tx.id)
     if (error) {
-      alert('Error deleting: ' + error.message)
+      await dialogAlert('Error deleting: ' + error.message)
       return
     }
     await applyBalance(tx.type as 'expense' | 'transfer' | 'income', tx.amount, tx.account_id, -1, tx.to_account_id)

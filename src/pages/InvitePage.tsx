@@ -6,6 +6,7 @@ import { useHousehold } from '@/contexts/HouseholdContext'
 import { Layout } from '@/components/layout/Layout'
 import { PasscodeInput } from '@/components/PasscodeInput'
 import { Users, Mail, Shield, CheckCircle, AlertCircle, Loader2, Share2, LogOut } from 'lucide-react'
+import { useDialog } from '@/components/ui/Dialog'
 
 interface InviteDetails {
   id: string
@@ -21,6 +22,7 @@ interface InviteDetails {
 export function InvitePage() {
   const { token } = useParams<{ token: string }>()
   const { user, signOut } = useAuth()
+  const { alert: dialogAlert } = useDialog()
   const { household } = useHousehold()
   const navigate = useNavigate()
   const [invite, setInvite] = useState<InviteDetails | null>(null)
@@ -188,7 +190,7 @@ export function InvitePage() {
     }
 
     await navigator.clipboard.writeText(url)
-    alert('Link copied! Share it via WhatsApp or any app.')
+    await dialogAlert('Link copied! Share it via WhatsApp or any app.')
   }
 
   if (loading) {

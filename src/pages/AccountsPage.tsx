@@ -9,6 +9,7 @@ import { IconButton } from '@/components/ui/IconButton'
 import { Modal, ModalFormFooter } from '@/components/ui/Modal'
 import { useDraft, clearDraft } from '@/lib/draft'
 import type { Account } from '@/types'
+import { useDialog } from '@/components/ui/Dialog'
 
 const ACCOUNT_ICONS: Record<string, React.ReactNode> = {
   bank: <Landmark className="h-5 w-5" />,
@@ -26,6 +27,7 @@ const ACCOUNT_COLORS: Record<string, string> = {
 
 export function AccountsPage() {
   const { household } = useHousehold()
+  const { confirm: dialogConfirm } = useDialog()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
@@ -122,7 +124,7 @@ export function AccountsPage() {
     })
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to deactivate this account?')) return
+    if (!(await dialogConfirm('Are you sure you want to deactivate this account?'))) return
     await supabase.from('accounts').update({ is_active: false }).eq('id', id)
     setAccounts((prev) => prev.filter((a) => a.id !== id))
   }

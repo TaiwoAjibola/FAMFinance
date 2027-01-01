@@ -11,9 +11,11 @@ import { useDraft, clearDraft } from '@/lib/draft'
 import { IconButton } from '@/components/ui/IconButton'
 import { Plus, PiggyBank, Target, Pencil, Trash2, Wallet, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react'
 import type { SavingsGoal, Account } from '@/types'
+import { useDialog } from '@/components/ui/Dialog'
 
 export function SavingsPage() {
   const { user } = useAuth()
+  const { alert: dialogAlert, confirm: dialogConfirm } = useDialog()
   const { household } = useHousehold()
   const [goals, setGoals] = useState<SavingsGoal[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -98,7 +100,7 @@ export function SavingsPage() {
         .eq('id', editingGoal.id)
         .select('*, destination_account:accounts(*)')
         .single()
-      if (error) alert('Error: ' + error.message)
+      if (error) await dialogAlert('Error: ' + error.message)
       else if (updated) {
         savedGoalId = (updated as SavingsGoal).id
         setGoals((prev) => prev.map((g) => (g.id === editingGoal.id ? (updated as SavingsGoal) : g)))
@@ -109,7 +111,7 @@ export function SavingsPage() {
         ...payload,
       }).select('*, destination_account:accounts(*)').single()
       if (error || !created) {
-        alert('Error: ' + (error?.message ?? 'Could not save.'))
+        await dialogAlert('Error: ' + (error?.message ?? 'Could not save.'))
         setSaving(false)
         return
       }
@@ -141,11 +143,11 @@ export function SavingsPage() {
 
     const destinationId = contributionGoal.destination_account_id
     if (!destinationId) {
-      alert('This goal has no destination account yet. Edit the goal and choose the savings account it belongs to.')
+      await dialogAlert('This goal has no destination account yet. Edit the goal and choose the savings account it belongs to.')
       return
     }
     if (contributionType === 'contribution' && contributionForm.from_account_id === destinationId) {
-      alert('Choose a different source account — money is already in the savings account.')
+      await dialogAlert('Choose a different source account — money is already in the savings account.')
       return
     }
 
@@ -173,7 +175,7 @@ export function SavingsPage() {
       .single()
 
     if (txnErr) {
-      alert('Error: ' + txnErr.message)
+      await dialogAlert('Error: ' + txnErr.message)
       setContributing(false)
       return
     }
@@ -239,7 +241,7 @@ export function SavingsPage() {
   }
 
   const handleDeleteGoal = async (id: string) => {
-    if (!confirm('Delete this savings goal? Contributions already recorded stay in your transaction history.')) return
+    if (!(await dialogConfirm('Delete this savings goal? Contributions already recorded stay in your transaction history.'))) return
     await supabase.from('savings_goals').delete().eq('id', id)
     setGoals((prev) => prev.filter((g) => g.id !== id))
   }

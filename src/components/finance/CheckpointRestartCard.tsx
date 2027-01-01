@@ -7,6 +7,7 @@ import { applyCheckpointRestart } from '@/lib/checkpoint'
 import { Modal } from '@/components/ui/Modal'
 import { Flag, RotateCcw, ShieldCheck, TriangleAlert } from 'lucide-react'
 import type { Account } from '@/types'
+import { useDialog } from '@/components/ui/Dialog'
 
 /**
  * "Start fresh from this month" — the checkpoint restart.
@@ -18,6 +19,7 @@ import type { Account } from '@/types'
  */
 export function CheckpointRestartCard() {
   const { user } = useAuth()
+  const { confirm: dialogConfirm } = useDialog()
   const { household, members, can, setCheckpointMonth, refreshHousehold } = useHousehold()
   const currentUserRole = members.find((m) => m.user_id === user?.id)?.role
   const isOwner = currentUserRole === 'owner' || can('manage_checkpoint')
@@ -97,7 +99,7 @@ export function CheckpointRestartCard() {
   }
 
   const clearCheckpoint = async () => {
-    if (!confirm('Remove the restart checkpoint? All archived history will show again in the live pages. Account balances will not change.')) return
+    if (!(await dialogConfirm('Remove the restart checkpoint? All archived history will show again in the live pages. Account balances will not change.'))) return
     setActionError(null)
     const { error } = await setCheckpointMonth(null)
     if (error) setActionError(error)

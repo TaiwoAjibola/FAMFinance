@@ -15,6 +15,7 @@ import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Tag, Settings, Wallet,
 import { IconButton } from '@/components/ui/IconButton'
 import { Modal } from '@/components/ui/Modal'
 import type { Category, BudgetItem, MonthlyBudget, Account, BudgetPayment, ExternalObligation, ObligationPayment, Transaction } from '@/types'
+import { useDialog } from '@/components/ui/Dialog'
 
 const OBLIGATION_TYPE_LABELS: Record<string, string> = {
   family_support: 'Family support',
@@ -44,6 +45,7 @@ function relationshipLabel(value: string): string {
 
 export function BudgetPage() {
   const { user } = useAuth()
+  const { alert: dialogAlert, confirm: dialogConfirm } = useDialog()
   const { household } = useHousehold()
   const [currentMonth, setCurrentMonth] = useState(getCurrentMonth())
   const [budget, setBudget] = useState<MonthlyBudget | null>(null)
@@ -424,7 +426,7 @@ export function BudgetPage() {
   }
 
   const handleDeleteItemName = async (catId: string) => {
-    if (!confirm('Delete this item name? Budget items using it will become unnamed.')) return
+    if (!(await dialogConfirm('Delete this item name? Budget items using it will become unnamed.'))) return
     await supabase.from('categories').delete().eq('id', catId)
     setItemNames((prev) => prev.filter((c) => c.id !== catId))
     setBudgetItems((prev) => prev.map((i) => (i.category_id === catId ? { ...i, category: undefined, category_id: undefined } : i)))
@@ -437,7 +439,7 @@ export function BudgetPage() {
     const amount = parseInt(obligationForm.amount) || 0
     if (!obligationForm.person_name.trim() || !amount) return
     if (editingObligation && amount < obligationPaidTotal(editingObligation)) {
-      alert(`This obligation already has ${formatCurrency(obligationPaidTotal(editingObligation))} recorded in payments. The amount cannot be lower than that.`)
+      await dialogAlert(`This obligation already has ${formatCurrency(obligationPaidTotal(editingObligation))} recorded in payments. The amount cannot be lower than that.`)
       return
     }
     setSavingObligation(true)
@@ -459,7 +461,7 @@ export function BudgetPage() {
           .from('external_obligations')
           .insert({ ...fields, household_id: household.id, status: 'scheduled' })
     if (error) {
-      alert('Error saving obligation: ' + error.message)
+      await dialogAlert('Error saving obligation: ' + error.message)
     } else {
       setShowObligations(false)
       setEditingObligation(null)
@@ -482,7 +484,7 @@ export function BudgetPage() {
     const message = paid > 0
       ? `Delete this obligation? ${formatCurrency(paid)} of recorded payments will stay in your ledger and account balances.`
       : 'Delete this external obligation?'
-    if (!confirm(message)) return
+    if (!(await dialogConfirm(message))) return
     const { error } = await supabase.from('external_obligations').delete().eq('id', id)
     if (!error) await fetchObligationData()
   }
@@ -495,7 +497,7 @@ export function BudgetPage() {
     const alreadyPaid = (obligationPayments[obligation.id] || []).reduce((sum, p) => sum + p.amount, 0)
     const remaining = Math.max(obligation.amount - alreadyPaid, 0)
     if (amount > remaining) {
-      alert(`This payment is more than the ${formatCurrency(remaining)} still outstanding on this obligation.`)
+      await dialogAlert(`This payment is more than the ${formatCurrency(remaining)} still outstanding on this obligation.`)
       return
     }
     setPayingObligationSaving(true)
@@ -517,7 +519,7 @@ export function BudgetPage() {
       .single()
 
     if (txnErr) {
-      alert('Error creating transaction: ' + txnErr.message)
+      await dialogAlert('Error creating transaction: ' + txnErr.message)
       setPayingObligationSaving(false)
       return
     }
@@ -555,7 +557,7 @@ export function BudgetPage() {
           .eq('id', obligationPayForm.account_id)
       }
       if (txn?.id) await supabase.from('transactions').delete().eq('id', txn.id)
-      alert('Error recording obligation payment: ' + paymentErr.message)
+      await dialogAlert('Error recording obligation payment: ' + paymentErr.message)
       setPayingObligationSaving(false)
       return
     }
@@ -576,7 +578,7 @@ export function BudgetPage() {
   }
 
   const handleRevertObligationPayment = async (payment: ObligationPayment, obligation: ExternalObligation) => {
-    if (!confirm(`Revert this payment of ${formatCurrency(payment.amount)}? The money will be returned to the account.`)) return
+    if (!(await dialogConfirm(`Revert this payment of ${formatCurrency(payment.amount)}? The money will be returned to the account.`))) return
 
     if (payment.transaction_id) {
       // Unlink first so the FK from obligation_payments cannot block deleting
@@ -586,7 +588,7 @@ export function BudgetPage() {
         .update({ transaction_id: null })
         .eq('id', payment.id)
       if (unlinkErr) {
-        alert('Could not unlink the payment from its expense: ' + unlinkErr.message)
+        await dialogAlert('Could not unlink the payment from its expense: ' + unlinkErr.message)
         return
       }
       const { data: txn } = await supabase
@@ -601,7 +603,7 @@ export function BudgetPage() {
             .from('obligation_payments')
             .update({ transaction_id: payment.transaction_id })
             .eq('id', payment.id)
-          alert('Could not reverse the linked expense: ' + error)
+          await dialogAlert('Could not reverse the linked expense: ' + error)
           return
         }
       }
@@ -828,7 +830,7 @@ export function BudgetPage() {
   }
 
   const handleDeleteItem = async (itemId: string) => {
-    if (!confirm('Remove this budget item and all its payments?')) return
+    if (!(await dialogConfirm('Remove this budget item and all its payments?'))) return
 
     // Clear budget_item_id on any linked transactions first
     await supabase
@@ -839,7 +841,7 @@ export function BudgetPage() {
     // Delete the budget item (cascades to budget_payments)
     const { error } = await supabase.from('budget_items').delete().eq('id', itemId)
     if (error) {
-      alert('Error deleting budget item: ' + error.message)
+      await dialogAlert('Error deleting budget item: ' + error.message)
       return
     }
     setBudgetItems((prev) => prev.filter((i) => i.id !== itemId))
@@ -872,7 +874,7 @@ export function BudgetPage() {
       .single()
 
     if (txnErr) {
-      alert('Error creating transaction: ' + txnErr.message)
+      await dialogAlert('Error creating transaction: ' + txnErr.message)
       setPaying(false)
       return
     }
@@ -970,7 +972,7 @@ export function BudgetPage() {
   }
 
   const handleRevertPayment = async (payment: BudgetPayment, item: BudgetItem) => {
-    if (!confirm(`Revert this payment of ${formatCurrency(payment.amount)}? The money will be returned to the account.`)) return
+    if (!(await dialogConfirm(`Revert this payment of ${formatCurrency(payment.amount)}? The money will be returned to the account.`))) return
 
     // 1. Add money back to account
     const { data: acct } = await supabase

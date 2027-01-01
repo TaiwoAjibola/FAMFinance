@@ -10,6 +10,7 @@ import { recordTransaction, applyTransactionEffect } from '@/lib/transactions'
 import { syncDebtTotals } from '@/lib/debtSync'
 import type { Account, Debt, DebtRepayment } from '@/types'
 import { Modal } from '@/components/ui/Modal'
+import { useDialog } from '@/components/ui/Dialog'
 
 interface DebtDetailModalProps {
   open: boolean
@@ -38,6 +39,7 @@ export function DebtDetailModal({
   onAdjustSchedule,
 }: DebtDetailModalProps) {
   const { user } = useAuth()
+  const { confirm: dialogConfirm } = useDialog()
   const { household } = useHousehold()
   const [amount, setAmount] = useState('')
   const [accountId, setAccountId] = useState('')
@@ -154,7 +156,7 @@ export function DebtDetailModal({
 
   /** Reverses a repayment and puts the money back. */
   const handleRevert = async (repayment: DebtRepayment) => {
-    if (!confirm(`Remove this payment of ${formatCurrency(repayment.amount, currency)}? The money returns to the account.`)) return
+    if (!(await dialogConfirm(`Remove this payment of ${formatCurrency(repayment.amount, currency)}? The money returns to the account.`))) return
 
     if (repayment.transaction_id) {
       const { data: tx } = await supabase

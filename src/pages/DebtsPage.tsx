@@ -22,9 +22,11 @@ import { replacePendingInstallments, resyncFromDatabase } from '@/lib/debtSync'
 import { applyTransactionEffect } from '@/lib/transactions'
 import { Plus, HandCoins, Check, CalendarClock, Pencil, Trash2 } from 'lucide-react'
 import type { Account, Debt, DebtRepayment } from '@/types'
+import { useDialog } from '@/components/ui/Dialog'
 
 export function DebtsPage() {
   const { user } = useAuth()
+  const { alert: dialogAlert, confirm: dialogConfirm } = useDialog()
   const { household } = useHousehold()
   const [searchParams, setSearchParams] = useSearchParams()
 
@@ -195,7 +197,7 @@ export function DebtsPage() {
    * is left behind.
    */
   async function handleDelete(debt: Debt) {
-    if (!confirm(`Delete "${debt.lender_name}" and all of its repayment history?`)) return
+    if (!(await dialogConfirm(`Delete "${debt.lender_name}" and all of its repayment history?`))) return
 
     const { data: rows } = await supabase
       .from('debt_repayments')
@@ -223,7 +225,7 @@ export function DebtsPage() {
 
     const { error: deleteError } = await supabase.from('debts').delete().eq('id', debt.id)
     if (deleteError) {
-      alert('Error deleting debt: ' + deleteError.message)
+      await dialogAlert('Error deleting debt: ' + deleteError.message)
       return
     }
     if (detailDebtId === debt.id) setDetailDebtId(null)
